@@ -12,6 +12,9 @@ const MONITOR_PLAN = "signal_monitor";
 const MONITOR_AMOUNT = 2900;
 const MONITOR_CURRENCY = "usd";
 const MONITOR_INTERVAL = "month";
+const MONITOR_LOOKUP_KEY = "gsh_monitor_29_monthly_v1";
+const LIVE_MONITOR_PRICE_ID = "price_1Uio3MAlcqLVCGHltI4mntt2";
+const LIVE_MONITOR_PRODUCT_ID = "prod_UwrschSK6mQe0e";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -85,6 +88,37 @@ Deno.serve(async (req) => {
     const value = String(attribution[key] ?? "").trim();
     if (value) safeAttribution[key] = value.replace(/[\x00-\x1F\x7F]/g, "").slice(0, max);
   }
+  const liveMode = /^(?:sk|rk)_live_/.test(stripeKey);
+  const testMode = /^(?:sk|rk)_test_/.test(stripeKey);
+  const priceId = liveMode ? LIVE_MONITOR_PRICE_ID : Deno.env.get("STRIPE_TEST_MONITOR_PRICE_ID")?.trim();
+  const productId = liveMode ? LIVE_MONITOR_PRODUCT_ID : Deno.env.get("STRIPE_TEST_MONITOR_PRODUCT_ID")?.trim();
+  if ((!liveMode && (!testMode || IS_PRODUCTION)) || !priceId || !productId) {
+    return json(req, { error: "stripe_monitor_price_not_configured" }, 503);
+  }
+
+  // Verify the exact Stripe catalog entry before creating a Checkout session.
+  try {
+    const priceResponse = await fetch(`https://api.stripe.com/v1/prices/${encodeURIComponent(priceId)}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${stripeKey}` },
+    });
+    if (!priceResponse.ok) return json(req, { error: "stripe_monitor_price_unavailable" }, 503);
+    const price = await priceResponse.json();
+    if (
+      price?.id !== priceId || price?.product !== productId ||
+      price?.active !== true || price?.livemode !== liveMode ||
+      price?.lookup_key !== MONITOR_LOOKUP_KEY || price?.type !== "recurring" ||
+      price?.billing_scheme !== "per_unit" || price?.unit_amount !== MONITOR_AMOUNT ||
+      price?.currency !== MONITOR_CURRENCY || price?.recurring?.interval !== MONITOR_INTERVAL ||
+      price?.recurring?.interval_count !== 1 || price?.recurring?.usage_type !== "licensed" ||
+      price?.transform_quantity != null
+    ) {
+      return json(req, { error: "stripe_monitor_price_mismatch" }, 503);
+    }
+  } catch {
+    return json(req, { error: "stripe_monitor_price_unavailable" }, 503);
+  }
+
   const params = new URLSearchParams();
   params.set("mode", "subscription");
   params.set("success_url", `${SITE_ORIGIN}/services/?checkout=success&plan=${planKey}`);
@@ -105,25 +139,32 @@ Deno.serve(async (req) => {
   params.set("metadata[offer_key]", MONITOR_OFFER);
   params.set("subscription_data[metadata][offer_key]", MONITOR_OFFER);
   params.set("subscription_data[metadata][plan_key]", MONITOR_PLAN);
-  params.set("line_items[0][price_data][currency]", MONITOR_CURRENCY);
-  params.set("line_items[0][price_data][unit_amount]", String(MONITOR_AMOUNT));
-  params.set("line_items[0][price_data][recurring][interval]", MONITOR_INTERVAL);
-  params.set("line_items[0][price_data][product_data][name]", "Signal Monitor");
-  params.set("line_items[0][price_data][product_data][description]", "Guest Signal Hospitality monthly monitoring");
-  params.set("line_items[0][price_data][product_data][tax_code]", "txcd_10103001");
+  params.set("line_items[0][price]", priceId);
   params.set("line_items[0][quantity]", "1");
 
-  const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${stripeKey}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: params,
-  });
-  const payload = await response.json();
-  if (!response.ok) {
-    console.error("[create-checkout-session] Stripe error:", payload?.error?.message ?? "unknown");
+  let payload;
+  try {
+    const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${stripeKey}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: params,
+    });
+    if (!response.ok) {
+      console.error("[create-checkout-session] Stripe session failed:", response.status);
+      return json(req, { error: "stripe_session_failed" }, 502);
+    }
+    payload = await response.json();
+    if (typeof payload?.id !== "string" || typeof payload?.url !== "string") {
+      return json(req, { error: "stripe_session_failed" }, 502);
+    }
+    const checkoutUrl = new URL(payload.url);
+    if (checkoutUrl.origin !== "https://checkout.stripe.com" || checkoutUrl.username || checkoutUrl.password) {
+      return json(req, { error: "stripe_session_failed" }, 502);
+    }
+  } catch {
     return json(req, { error: "stripe_session_failed" }, 502);
   }
 
