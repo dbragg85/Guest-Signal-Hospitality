@@ -60,6 +60,7 @@ import {
   restaurantPatchFromGooglePlaceProfile,
 } from "./lib/google-place-profile-from-apify.mjs";
 import { alertOwner } from "./lib/owner-alert.mjs";
+import { requireApprovedSmokeLead } from "./lib/approved-smoke-lead.mjs";
 
 function siteOrigin() {
   return getEnv("NEXT_PUBLIC_SITE_URL", { fallback: "https://guestsignalhospitality.com" }).replace(/\/+$/, "");
@@ -428,11 +429,11 @@ async function sendPortalWelcomeEmailResend({
     console.log(
       "Portal welcome email skipped (set RESEND_API_KEY + RESEND_FROM to email the submitter via Resend).",
     );
-    return;
+    return false;
   }
 
   const to = String(toEmail || "").trim().toLowerCase();
-  if (!to.includes("@")) return;
+  if (!to.includes("@")) return false;
 
   const subject = "Your Guest Signal client portal is ready";
   const greeting = displayName?.trim() ? `Hi ${displayName.trim()},` : "Hi,";
@@ -506,11 +507,13 @@ ${magicBlock}
     if (!res.ok) {
       const body = await res.text();
       console.warn("Resend portal welcome email failed:", res.status, body);
-      return;
+      return false;
     }
     console.log(`Email: portal welcome sent to ${to}`);
+    return true;
   } catch (err) {
     console.warn("Resend portal welcome email error:", err?.message || err);
+    return false;
   }
 }
 
@@ -671,6 +674,7 @@ async function main() {
   const requirePortalProvisioning = invitePortalUsers && envFlag("LEAD_INTAKE_REQUIRE_PORTAL_PROVISIONING", "1");
   const requireLiveApify = envFlag("LEAD_INTAKE_REQUIRE_APIFY", "1");
   const singleId = getEnv("LEAD_INTAKE_ID", { fallback: "" });
+  const qaOnly = envFlag("GSH_QA_ONLY", "0");
   const welcomeEmailDelayMs = envNonNegativeIntMs("LEAD_INTAKE_WELCOME_EMAIL_DELAY_MS", 0);
   if (welcomeEmailDelayMs > 0) {
     console.log(
@@ -706,6 +710,16 @@ async function main() {
   });
 
   const plans = freeSnapshotOnly ? ["free_snapshot"] : SERVICE_INQUIRY_PLANS;
+  const approvedQaRecipient = qaOnly
+    ? await requireApprovedSmokeLead(supabase, {
+        id: singleId,
+        recipient: getEnv("GSH_QA_RECIPIENT", { required: true }),
+        resendConfigured: Boolean(getEnv("RESEND_API_KEY") && getEnv("RESEND_FROM")),
+        guarded: !force && !dryRun && freeSnapshotOnly && requireLiveApify &&
+          requirePortalProvisioning && process.env.NTFY_TOPIC === "" &&
+          process.env.OWNER_REPORT_EMAIL_TO === "" && process.env.LEAD_INTAKE_SUCCESS_WEBHOOK_URL === "",
+      })
+    : null;
 
   let query = supabase.from("lead_intake_submissions").select("*").order("created_at", { ascending: true });
 
@@ -732,6 +746,10 @@ async function main() {
     if (singleId && force) return true;
     return force || !row.restaurant_id;
   });
+  if (qaOnly && (list.length !== 1 ||
+      String(list[0].email ?? "").trim().toLowerCase() !== approvedQaRecipient)) {
+    throw new Error("Smoke test did not select exactly its approved recipient.");
+  }
   if (!list.length) {
     console.log("No lead_intake_submissions to process for this query.");
     await logNoMatchingLeadsHelp(supabase, { freeSnapshotOnly, singleId, force });
@@ -924,6 +942,7 @@ async function main() {
             `Error: ${strictPortalError}`,
           ].join("\n"),
         });
+        if (qaOnly) process.exitCode = 1;
         continue;
       }
 
@@ -968,7 +987,7 @@ async function main() {
           await delayMs(welcomeEmailDelayMs);
         }
         const magicLink = await tryGenerateMagicLink(supabase, lead.email, dashboardUrl);
-        await sendPortalWelcomeEmailResend({
+        const welcomeSent = await sendPortalWelcomeEmailResend({
           toEmail: lead.email,
           displayName: lead.name,
           restaurantName: restaurant.name,
@@ -977,6 +996,7 @@ async function main() {
           dashboardUrl,
           magicLink,
         });
+        if (qaOnly && !welcomeSent) process.exitCode = 1;
       }
 
       await alertOwner({
@@ -998,6 +1018,7 @@ async function main() {
           .join("\n"),
       });
     } else if (!dryRun && !persisted) {
+      if (qaOnly) process.exitCode = 1;
       await supabase
         .from("lead_intake_submissions")
         .update({
@@ -1019,6 +1040,7 @@ async function main() {
       });
     }
     } catch (err) {
+      if (qaOnly) process.exitCode = 1;
       console.error(`Lead ${lead.id} failed:`, err);
       if (!dryRun) {
         const msg = String(err?.message || err).slice(0, 2000);
