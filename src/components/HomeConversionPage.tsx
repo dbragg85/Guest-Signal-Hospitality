@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { GuestSignalIntro } from "@/components/GuestSignalIntro";
+import { monitorOffer } from "@/content/monitor-offer";
 import { ServicesIntakeLink } from "@/components/ServicesIntakeLink";
 import { StripeCheckoutButton } from "@/components/StripeCheckoutButton";
 import { pricingPlans } from "@/content/site";
@@ -38,44 +40,24 @@ export function HomeConversionPage() {
     <div className="bg-white">
       <section className="border-b border-stone-200 bg-stone-50">
         <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-5 md:py-20 lg:grid-cols-[1.08fr_.92fr] lg:items-center">
-          <div>
-            <p className="text-sm font-semibold text-amber-800">
-              Review intelligence for independent restaurants
-            </p>
-            <h1 className="mt-4 max-w-3xl text-4xl font-semibold tracking-[-0.035em] text-slate-950 sm:text-5xl lg:text-6xl">
-              Know what guests notice. Fix what costs you repeat visits.
-            </h1>
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-              We turn available review feedback into a directional score, the themes behind it,
-              and practical priorities your team can test. Your snapshot shows which sources were included.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-start">
-              <ServicesIntakeLink
-                href="/snapshot/"
-                className="btn-primary px-6 py-3 text-center"
-                data-track="cta_hero_snapshot"
-              >
-                Get your free snapshot
-              </ServicesIntakeLink>
-              <div className="min-w-[14rem]">
-                <StripeCheckoutButton
-                  planKey="signal_monitor"
-                  label={monitorCheckoutLabel()}
-                  className="btn-secondary w-full px-6 py-3"
-                />
-              </div>
-            </div>
-            <p className="mt-4 text-sm text-slate-500">
-              Free snapshot: no card. Or start monthly monitoring anytime — cancel anytime.
-            </p>
-            <p className="mt-2">
-              <Link href="#what-you-get" className="text-sm font-semibold text-slate-700 underline underline-offset-4">
-                See what the snapshot includes
-              </Link>
-            </p>
-          </div>
+          <GuestSignalIntro
+            kicker="For independent restaurant owners"
+            title="Know what guests notice. Pick one thing to fix."
+            description="See what guests bring up, how much feedback supports it, and one practical move for your next shift."
+            actions={
+              <>
+                <ServicesIntakeLink href="/snapshot/" className="btn-primary px-6 py-3 text-center" data-track="cta_hero_snapshot">
+                  Get your free snapshot
+                </ServicesIntakeLink>
+                <Link href="#example-scorecard" className="text-sm font-semibold text-slate-700 underline underline-offset-4">
+                  See an example scorecard
+                </Link>
+              </>
+            }
+            note={<>The snapshot is free, no card needed. Signal Monitor is {monitorOffer.priceLabel} if you want a monthly scorecard.</>}
+          />
 
-          <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-[0_18px_50px_-30px_rgba(15,23,42,0.35)] sm:p-8">
+          <div id="example-scorecard" className="scroll-mt-24 rounded-2xl border border-stone-200 bg-white p-6 shadow-[0_18px_50px_-30px_rgba(15,23,42,0.35)] sm:p-8">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
@@ -121,11 +103,11 @@ export function HomeConversionPage() {
         </div>
       </section>
 
-      <section className="border-b border-stone-200 bg-slate-950 text-white">
+      <section className="border-b border-stone-200 bg-white text-slate-950">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:px-5 md:flex-row md:items-center md:justify-between">
           <p className="font-semibold">Built in Cincinnati for operators, not marketing teams.</p>
-          <p className="text-sm text-slate-300">
-            One recent 30-day engagement lifted booking CTA clicks 27% after message and plan-page changes.
+          <p className="text-sm text-slate-600">
+            Each scorecard shows its sources, sample size, and what to check next.
           </p>
         </div>
       </section>
@@ -198,7 +180,7 @@ export function HomeConversionPage() {
             <div className="max-w-2xl">
               <p className="text-sm font-semibold text-amber-800">Monthly support</p>
               <h2 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-                One self-serve plan. $29/month.
+                One self-serve plan. {monitorOffer.priceLabel}.
               </h2>
             </div>
             <Link href="/services/" className="text-sm font-semibold text-slate-900 underline underline-offset-4">
