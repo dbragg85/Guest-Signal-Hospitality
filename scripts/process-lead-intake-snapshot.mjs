@@ -61,6 +61,7 @@ import {
 } from "./lib/google-place-profile-from-apify.mjs";
 import { alertOwner } from "./lib/owner-alert.mjs";
 import { requireApprovedSmokeLead } from "./lib/approved-smoke-lead.mjs";
+import { claimQualifiedLead, listAutomaticLeads, requireAutomaticConfig } from "./lib/automatic-free-snapshot.mjs";
 
 function siteOrigin() {
   return getEnv("NEXT_PUBLIC_SITE_URL", { fallback: "https://guestsignalhospitality.com" }).replace(/\/+$/, "");
@@ -422,6 +423,7 @@ async function sendPortalWelcomeEmailResend({
   portalBase,
   dashboardUrl,
   magicLink,
+  idempotencyKey,
 }) {
   const apiKey = getEnv("RESEND_API_KEY", { fallback: "" }).trim();
   const from = getEnv("RESEND_FROM", { fallback: "" }).trim();
@@ -495,6 +497,7 @@ ${magicBlock}
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from,
@@ -678,6 +681,10 @@ async function main() {
   const requireLiveApify = envFlag("LEAD_INTAKE_REQUIRE_APIFY", "1");
   const singleId = getEnv("LEAD_INTAKE_ID", { fallback: "" });
   const qaOnly = envFlag("GSH_QA_ONLY", "0");
+  const automatic = envFlag("GSH_AUTOMATIC_FREE_SNAPSHOT", "0");
+  const lockedMode = qaOnly || automatic;
+  const automaticConfig = automatic ? requireAutomaticConfig(process.env) : null;
+  const notifyOwner = lockedMode ? async () => {} : alertOwner;
   const welcomeEmailDelayMs = envNonNegativeIntMs("LEAD_INTAKE_WELCOME_EMAIL_DELAY_MS", 0);
   if (welcomeEmailDelayMs > 0) {
     console.log(
@@ -724,38 +731,42 @@ async function main() {
       })
     : null;
 
-  let query = supabase.from("lead_intake_submissions").select("*").order("created_at", { ascending: true });
+  const list = automatic
+    ? await listAutomaticLeads(supabase, automaticConfig)
+    : await (async () => {
+      let query = supabase.from("lead_intake_submissions").select("*").order("created_at", { ascending: true });
 
-  if (singleId) {
-    query = query.eq("id", singleId);
-    if (!force) {
-      query = query.eq("processing_status", "pending");
-    }
-  } else {
-    query = query.eq("processing_status", "pending");
-  }
+      if (singleId) {
+        query = query.eq("id", singleId);
+        if (!force) {
+          query = query.eq("processing_status", "pending");
+        }
+      } else {
+        query = query.eq("processing_status", "pending");
+      }
 
-  if (freeSnapshotOnly) {
-    query = query.eq("inquiry_plan", "free_snapshot");
-  } else {
-    query = query.in("inquiry_plan", SERVICE_INQUIRY_PLANS);
-  }
+      if (freeSnapshotOnly) {
+        query = query.eq("inquiry_plan", "free_snapshot");
+      } else {
+        query = query.in("inquiry_plan", SERVICE_INQUIRY_PLANS);
+      }
 
-  const { data: leads, error: leadsError } = await query;
-  if (leadsError) throw leadsError;
+      const { data: leads, error: leadsError } = await query;
+      if (leadsError) throw leadsError;
 
-  const list = (leads ?? []).filter((row) => {
-    if (!plans.includes(row.inquiry_plan)) return false;
-    if (singleId && force) return true;
-    return force || !row.restaurant_id;
-  });
+      return (leads ?? []).filter((row) => {
+        if (!plans.includes(row.inquiry_plan)) return false;
+        if (singleId && force) return true;
+        return force || !row.restaurant_id;
+      });
+    })();
   if (qaOnly && (list.length !== 1 ||
       String(list[0].email ?? "").trim().toLowerCase() !== approvedQaRecipient)) {
     throw new Error("Smoke test did not select exactly its approved recipient.");
   }
   if (!list.length) {
     console.log("No lead_intake_submissions to process for this query.");
-    await logNoMatchingLeadsHelp(supabase, { freeSnapshotOnly, singleId, force });
+    if (!lockedMode) await logNoMatchingLeadsHelp(supabase, { freeSnapshotOnly, singleId, force });
     return;
   }
 
@@ -764,7 +775,12 @@ async function main() {
   for (const lead of list) {
     console.log(`\n--- Lead ${lead.id} (${lead.business}) ---`);
 
-    if (!dryRun) {
+    if (lockedMode) {
+      if (!await claimQualifiedLead(supabase, lead, automaticConfig)) {
+        if (qaOnly) throw new Error("Approved Free Snapshot test could not be claimed.");
+        continue;
+      }
+    } else if (!dryRun) {
       const { error: stErr } = await supabase
         .from("lead_intake_submissions")
         .update({ processing_status: "processing", pipeline_last_error: null })
@@ -772,7 +788,7 @@ async function main() {
       if (stErr) {
         console.warn("Could not mark lead processing (migration 017 applied?):", stErr.message);
       }
-      await alertOwner({
+      await notifyOwner({
         title: `Scorecard building: ${lead.business || "lead"}`,
         emailSubject: `[Guest Signal] Building scorecard — ${lead.business || "lead"}`,
         tags: ["hourglass_flowing_sand", "scorecard"],
@@ -790,6 +806,7 @@ async function main() {
       });
     }
 
+    let converted = false;
     try {
     if (!dryRun && force && lead.restaurant_id) {
       console.log(`FORCE_REPROCESS: purging prior snapshot/scorecard rows for restaurant ${lead.restaurant_id}…`);
@@ -932,7 +949,7 @@ async function main() {
         console.warn(
           `Lead ${lead.id} marked failed (strict portal provisioning): ${strictPortalError}`,
         );
-        await alertOwner({
+        await notifyOwner({
           title: `Scorecard portal failed: ${lead.business || "lead"}`,
           emailSubject: `[Guest Signal] Portal login FAILED — ${lead.business || "lead"}`,
           tags: ["x", "key", "scorecard"],
@@ -945,19 +962,19 @@ async function main() {
             `Error: ${strictPortalError}`,
           ].join("\n"),
         });
-        if (qaOnly) process.exitCode = 1;
+        if (lockedMode) process.exitCode = 1;
         continue;
       }
 
-      const { error: upErr } = await supabase
-        .from("lead_intake_submissions")
-        .update({
-          restaurant_id: restaurant.id,
-          processing_status: "converted",
-          pipeline_last_error: portalProvisionError,
-        })
-        .eq("id", lead.id);
-      if (upErr) throw upErr;
+      let finishQuery = supabase.from("lead_intake_submissions").update({
+        restaurant_id: restaurant.id,
+        processing_status: "converted",
+        pipeline_last_error: lockedMode ? "WELCOME_EMAIL_NOT_CONFIRMED" : portalProvisionError,
+      }).eq("id", lead.id);
+      if (lockedMode) finishQuery = finishQuery.eq("processing_status", "processing");
+      const { data: finished, error: upErr } = await finishQuery.select("id").maybeSingle();
+      if (upErr || finished?.id !== lead.id) throw new Error("Snapshot conversion could not be verified.");
+      converted = true;
 
       const hook = getEnv("LEAD_INTAKE_SUCCESS_WEBHOOK_URL", { fallback: "" });
       if (hook) {
@@ -998,11 +1015,21 @@ async function main() {
           portalBase,
           dashboardUrl,
           magicLink,
+          idempotencyKey: lockedMode ? `gsh-free-snapshot-welcome/${lead.id}` : undefined,
         });
-        if (qaOnly && !welcomeSent) process.exitCode = 1;
+        if (lockedMode) {
+          if (!welcomeSent) {
+            process.exitCode = 1;
+          } else {
+            const { data: recorded, error: recordError } = await supabase.from("lead_intake_submissions")
+              .update({ pipeline_last_error: null })
+              .eq("id", lead.id).eq("processing_status", "converted").select("id").maybeSingle();
+            if (recordError || recorded?.id !== lead.id) process.exitCode = 1;
+          }
+        }
       }
 
-      await alertOwner({
+      await notifyOwner({
         title: `Scorecard ready: ${restaurant.name}`,
         emailSubject: `[Guest Signal] Scorecard ready — ${restaurant.name}`,
         tags: ["white_check_mark", "scorecard"],
@@ -1021,7 +1048,7 @@ async function main() {
           .join("\n"),
       });
     } else if (!dryRun && !persisted) {
-      if (qaOnly) process.exitCode = 1;
+      if (lockedMode) process.exitCode = 1;
       await supabase
         .from("lead_intake_submissions")
         .update({
@@ -1029,7 +1056,7 @@ async function main() {
           pipeline_last_error: "Snapshot not persisted (no score derived or dry run path).",
         })
         .eq("id", lead.id);
-      await alertOwner({
+      await notifyOwner({
         title: `Scorecard failed: ${lead.business || "lead"}`,
         emailSubject: `[Guest Signal] Scorecard FAILED — ${lead.business || "lead"}`,
         tags: ["x", "scorecard"],
@@ -1043,15 +1070,15 @@ async function main() {
       });
     }
     } catch (err) {
-      if (qaOnly) process.exitCode = 1;
+      if (lockedMode) process.exitCode = 1;
       console.error(`Lead ${lead.id} failed:`, err);
-      if (!dryRun) {
+      if (!dryRun && !(lockedMode && converted)) {
         const msg = String(err?.message || err).slice(0, 2000);
-        await supabase
-          .from("lead_intake_submissions")
-          .update({ processing_status: "failed", pipeline_last_error: msg })
-          .eq("id", lead.id);
-        await alertOwner({
+        let failQuery = supabase.from("lead_intake_submissions")
+          .update({ processing_status: "failed", pipeline_last_error: msg }).eq("id", lead.id);
+        if (lockedMode) failQuery = failQuery.eq("processing_status", "processing");
+        await failQuery;
+        await notifyOwner({
           title: `Scorecard failed: ${lead.business || "lead"}`,
           emailSubject: `[Guest Signal] Scorecard FAILED — ${lead.business || "lead"}`,
           tags: ["x", "scorecard"],
