@@ -1,0 +1,98 @@
+name: Owner-only snapshot verification
+
+on:
+  push:
+    branches: ["relay/proud-hound-smoke"]
+
+concurrency:
+  group: owner-only-snapshot-verification
+  # Do not cancel a run still doing Apify + DB writes; overlapping dispatches queue instead.
+  cancel-in-progress: false
+
+jobs:
+  run:
+    # Re-enabling the workflow to dispatch QA must not release the customer queue.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/relay/proud-hound-smoke' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Require Supabase credentials
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_SERVICE_ROLE_KEY}" ]; then
+            echo "::error::Add Actions Secret SUPABASE_SERVICE_ROLE_KEY (service_role JWT from Supabase). Set either Secret SUPABASE_URL or Variable NEXT_PUBLIC_SUPABASE_URL to your project URL (https://<project-ref>.supabase.co)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install
+        run: npm ci
+
+      - name: Apify Google (lead intake) env check
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          APIFY_GOOGLE_ACTOR_ID: ${{ secrets.APIFY_GOOGLE_ACTOR_ID || vars.APIFY_GOOGLE_ACTOR_ID }}
+        run: |
+          if [ -n "${APIFY_TOKEN}" ] && [ -n "${APIFY_GOOGLE_ACTOR_ID}" ]; then
+            echo "Lead intake: Apify Google enabled (APIFY_TOKEN + APIFY_GOOGLE_ACTOR_ID are set)."
+          else
+            echo "::warning::Lead intake will not start any Google Maps Apify runs — APIFY_TOKEN and/or APIFY_GOOGLE_ACTOR_ID is empty. Snapshots still complete using mock reviews. Set both in repo Secrets (same as monthly Google pipeline) for live review pulls."
+          fi
+
+      - name: Process pending leads
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          YELP_FUSION_API_KEY: ${{ secrets.YELP_FUSION_API_KEY }}
+          APIFY_GOOGLE_ACTOR_ID: ${{ secrets.APIFY_GOOGLE_ACTOR_ID || vars.APIFY_GOOGLE_ACTOR_ID }}
+          APIFY_YELP_ACTOR_ID: ${{ secrets.APIFY_YELP_ACTOR_ID || vars.APIFY_YELP_ACTOR_ID }}
+          LEAD_INTAKE_APIFY_YELP_URL: ${{ vars.LEAD_INTAKE_APIFY_YELP_URL }}
+          LEAD_INTAKE_ENABLE_YELP: ${{ vars.LEAD_INTAKE_ENABLE_YELP || '1' }}
+          LEAD_INTAKE_MAX_REVIEWS: ${{ vars.LEAD_INTAKE_MAX_REVIEWS || '50' }}
+          APIFY_GOOGLE_SCORING_PERIOD_FILTER: ${{ vars.APIFY_GOOGLE_SCORING_PERIOD_FILTER || '1' }}
+          SCORING_TIMEZONE: ${{ vars.SCORING_TIMEZONE || 'America/New_York' }}
+          APIFY_GOOGLE_START_URL: ${{ vars.APIFY_GOOGLE_START_URL }}
+          APIFY_GOOGLE_USE_INPUT_TEMPLATE: ${{ vars.APIFY_GOOGLE_USE_INPUT_TEMPLATE || '0' }}
+          LEAD_INTAKE_SUCCESS_WEBHOOK_URL: ${{ secrets.LEAD_INTAKE_SUCCESS_WEBHOOK_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESEND_FROM: ${{ vars.RESEND_FROM }}
+          OWNER_REPORT_EMAIL_TO: ${{ vars.OWNER_REPORT_EMAIL_TO || 'audit@guestsignalhospitality.com' }}
+          NTFY_TOPIC: ${{ vars.NTFY_TOPIC || 'Guest_Signal' }}
+          NTFY_SERVER_URL: ${{ vars.NTFY_SERVER_URL || 'https://ntfy.sh' }}
+          NTFY_ACCESS_TOKEN: ${{ secrets.NTFY_ACCESS_TOKEN }}
+          LEAD_INTAKE_ID: ${{ secrets.GSH_QA_ALT_LEAD_ID }}
+          GSH_QA_ONLY: "1"
+          GSH_QA_RECIPIENT: ${{ secrets.GSH_QA_ALT_RECIPIENT }}
+          # Always invite portal login for free/paid scorecard requests unless explicitly disabled.
+          LEAD_INTAKE_INVITE_PORTAL_USERS: ${{ vars.LEAD_INTAKE_INVITE_PORTAL_USERS || '1' }}
+          LEAD_INTAKE_REQUIRE_PORTAL_PROVISIONING: ${{ vars.LEAD_INTAKE_REQUIRE_PORTAL_PROVISIONING || '1' }}
+          LEAD_INTAKE_REQUIRE_APIFY: ${{ vars.LEAD_INTAKE_REQUIRE_APIFY || '1' }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://guestsignalhospitality.com' }}
+          LEAD_INTAKE_PORTAL_BASE_URL: ${{ vars.LEAD_INTAKE_PORTAL_BASE_URL }}
+          LEAD_INTAKE_INVITE_REDIRECT_URL: ${{ vars.LEAD_INTAKE_INVITE_REDIRECT_URL }}
+          FORCE_REPROCESS: ${{ vars.FORCE_REPROCESS || '0' }}
+          # Milliseconds after snapshot + portal membership before Resend welcome email (default 5m; override via repo Variable).
+          LEAD_INTAKE_WELCOME_EMAIL_DELAY_MS: "0"
+        run: |
+          if [[ "$GSH_QA_ONLY" == 1 ]]; then
+            export FORCE_REPROCESS=0 DRY_RUN=0 LEAD_INTAKE_FREE_SNAPSHOT_ONLY=1
+            export LEAD_INTAKE_INVITE_PORTAL_USERS=1 LEAD_INTAKE_REQUIRE_PORTAL_PROVISIONING=1 LEAD_INTAKE_REQUIRE_APIFY=1
+            export NTFY_TOPIC='' OWNER_REPORT_EMAIL_TO='' LEAD_INTAKE_SUCCESS_WEBHOOK_URL=''
+          fi
+          # Public Actions must never publish per-lead output, exceptions, or summary rows.
+          if GITHUB_STEP_SUMMARY='' npm run pipeline:lead-intake >/dev/null 2>&1; then
+            echo "Lead intake job finished; check delivery in private systems."
+          else
+            echo "::error::Lead intake did not finish successfully; check private Supabase status and provider delivery records."
+            exit 1
+          fi
