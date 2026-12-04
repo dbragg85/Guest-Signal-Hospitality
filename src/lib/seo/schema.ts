@@ -1,4 +1,5 @@
 import { brand, freeSnapshot, pricingPlans } from "@/content/site";
+import { monitorCheckoutEnabled } from "@/content/monitor-offer";
 import { getSiteOrigin } from "@/lib/site-url";
 
 const LOGO = "/guest-signal-header-icon.svg";
@@ -105,12 +106,12 @@ function planOfferSchema(
       billingDuration: "P1M",
     },
     url: `${origin}/services/inquiry/?plan=${planKey}`,
-    availability: "https://schema.org/InStock",
+    availability: monitorCheckoutEnabled ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
     seller: { "@type": "Organization", name: brand.name },
   };
 }
 
-/** ItemList + Offer nodes for /services (Monitor $149, Growth $499, Elevate $999, free snapshot). */
+/** ItemList + Offer nodes for Signal Monitor and the free snapshot. */
 export function servicesPricingSchema() {
   const origin = getSiteOrigin();
   const paidOffers = pricingPlans.map((plan, index) => ({
@@ -129,7 +130,7 @@ export function servicesPricingSchema() {
       price: "0",
       priceCurrency: "USD",
       url: `${origin}/snapshot/`,
-      availability: "https://schema.org/InStock",
+      availability: monitorCheckoutEnabled ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       seller: { "@type": "Organization", name: brand.name },
     },
   };
@@ -139,7 +140,7 @@ export function servicesPricingSchema() {
     "@type": "ItemList",
     name: "Guest Signal Hospitality service plans",
     description:
-      "AI-powered restaurant visibility and performance intelligence: Signal Monitor ($149/mo), Signal Growth ($499/mo), Signal Elevate ($999/mo), plus a free Guest Signal Snapshot.",
+      "Restaurant guest feedback and monthly scorecards: Signal Monitor ($29/month) and a free Guest Signal Snapshot.",
     itemListElement: [...paidOffers, freeOffer],
   };
 }

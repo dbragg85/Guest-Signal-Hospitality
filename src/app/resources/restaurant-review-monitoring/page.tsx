@@ -206,7 +206,7 @@ export default function RestaurantReviewMonitoringPage() {
               />
             </div>
             <Link href="/services/" className="px-2 py-3 text-sm font-semibold text-amber-900 underline underline-offset-2">
-              Compare all plans
+              See what is included
             </Link>
           </div>
         </div>

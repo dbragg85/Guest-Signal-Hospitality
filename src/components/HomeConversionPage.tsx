@@ -11,8 +11,8 @@ const deliverables = [
     body: "One clear baseline across food, service, speed, cleanliness, and atmosphere.",
   },
   {
-    title: "The three issues to fix first",
-    body: "Review themes ranked by what is hurting trust, consistency, or repeat visits.",
+    title: "What to protect, watch, or fix",
+    body: "Evidence-backed themes and what to verify before changing operations.",
   },
   {
     title: "Words your GM can use",
@@ -21,9 +21,7 @@ const deliverables = [
 ];
 
 const planFit: Record<string, string> = {
-  "Signal Monitor": "For owners who want a dependable monthly pulse.",
-  "Signal Growth": "For teams actively improving demand and conversion.",
-  "Signal Elevate": "For operators who want hands-on analysis and support.",
+  "Signal Monitor": "Under $1 a day on average.",
 };
 
 function formatDate(value: string) {
@@ -48,8 +46,8 @@ export function HomeConversionPage() {
               Know what guests notice. Fix what costs you repeat visits.
             </h1>
             <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-              We turn your Google and Yelp reviews into one score, the themes behind it,
-              and three practical priorities your team can use this week.
+              We turn available review feedback into a directional score, the themes behind it,
+              and practical priorities your team can test. Your snapshot shows which sources were included.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-start">
               <ServicesIntakeLink
@@ -180,7 +178,7 @@ export function HomeConversionPage() {
             <ol className="grid gap-6 sm:grid-cols-3">
               {[
                 ["1", "Share the basics", "Restaurant, location, and the email for your private portal."],
-                ["2", "We read the patterns", "Google and Yelp reviews are grouped into the issues guests repeat."],
+                ["2", "We read the patterns", "We group feedback from available sources and flag when there is too little to be confident."],
                 ["3", "Use the short list", "Open your scorecard and take the top three priorities to your team."],
               ].map(([number, title, body]) => (
                 <li key={number} className="border-l-2 border-amber-500 pl-5">
@@ -200,14 +198,14 @@ export function HomeConversionPage() {
             <div className="max-w-2xl">
               <p className="text-sm font-semibold text-amber-800">Monthly support</p>
               <h2 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-                Keep the level of help that fits.
+                One self-serve plan. $29/month.
               </h2>
             </div>
             <Link href="/services/" className="text-sm font-semibold text-slate-900 underline underline-offset-4">
-              Compare every plan detail
+              See what is included
             </Link>
           </div>
-          <div className="mt-9 grid gap-5 md:grid-cols-3">
+          <div className="mt-9 grid max-w-xl gap-5">
             {pricingPlans.map((plan) => (
               <article
                 key={plan.name}

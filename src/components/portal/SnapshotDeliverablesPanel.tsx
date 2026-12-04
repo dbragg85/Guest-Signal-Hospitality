@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ServicesIntakeLink } from "@/components/ServicesIntakeLink";
+import { monitorOffer } from "@/content/monitor-offer";
 import type { SnapshotDeliverablesPayload } from "@/lib/snapshot/portal-deliverables";
 
 export function SnapshotDeliverablesPanel({
@@ -9,7 +10,7 @@ export function SnapshotDeliverablesPanel({
   deliverables: SnapshotDeliverablesPayload;
   showPlanCta?: boolean;
 }) {
-  const items = deliverables.items ?? [];
+  const items = (deliverables.items ?? []).filter((item) => item.key !== "plan_fit");
   const plan = deliverables.recommended_plan;
 
   return (
@@ -43,46 +44,29 @@ export function SnapshotDeliverablesPanel({
           </li>
         ))}
       </ul>
-      {showPlanCta && plan ? <SnapshotPlanFitCta plan={plan} /> : null}
+      {showPlanCta && plan ? <SnapshotPlanFitCta /> : null}
     </section>
   );
 }
 
-function SnapshotPlanFitCta({
-  plan,
-}: {
-  plan: NonNullable<SnapshotDeliverablesPayload["recommended_plan"]>;
-}) {
-  const href = plan.ctaPath ?? `/services/inquiry/?plan=${plan.key}`;
+function SnapshotPlanFitCta() {
   return (
     <div className="mt-8 rounded-2xl border border-amber-200/80 bg-amber-50/60 p-6 text-center md:text-left">
       <p className="text-xs font-semibold uppercase tracking-wider text-amber-900/80">
-        Recommended plan fit
+        Optional ongoing monitoring
       </p>
       <p className="mt-2 text-lg font-semibold text-slate-900">
-        {plan.name} <span className="text-base font-normal text-slate-600">({plan.price})</span>
+        {monitorOffer.name} <span className="text-base font-normal text-slate-600">({monitorOffer.priceLabel})</span>
       </p>
-      <p className="mt-2 text-sm text-slate-600">{plan.rationale}</p>
-      <SnapshotPlanFitCtaActions plan={plan} href={href} />
-    </div>
-  );
-}
-
-function SnapshotPlanFitCtaActions({
-  plan,
-  href,
-}: {
-  plan: NonNullable<SnapshotDeliverablesPayload["recommended_plan"]>;
-  href: string;
-}) {
-  return (
-    <div className="mt-4 flex flex-wrap justify-center gap-3 md:justify-start">
-      <ServicesIntakeLink href={href} className="btn-primary inline-block text-sm">
-        Explore {plan.name}
-      </ServicesIntakeLink>
-      <Link href="/services/" className="btn-secondary inline-block text-sm">
-        Compare all plans
-      </Link>
+      <p className="mt-2 text-sm text-slate-600">{monitorOffer.hook}</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-3 md:justify-start">
+        <ServicesIntakeLink href="/services/" className="btn-primary inline-block text-sm">
+          Explore {monitorOffer.name}
+        </ServicesIntakeLink>
+        <Link href="/contact/#contact-form" className="btn-secondary inline-block text-sm">
+          Ask a question
+        </Link>
+      </div>
     </div>
   );
 }

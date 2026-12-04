@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import type { PlanInquiryKey } from "@/content/site";
-import { foundingPromo } from "@/content/founding-promo";
+import Link from "next/link";
+import { monitorCheckoutEnabled, monitorOffer } from "@/content/monitor-offer";
 import { trackEvent } from "@/lib/tracking";
 import { getFirstTouchAttribution } from "@/lib/attribution";
 
@@ -20,15 +21,15 @@ type Props = {
 export function StripeCheckoutButton({ planKey, label, className, showTrust = true }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const showFounding =
-    foundingPromo.active && planKey === foundingPromo.planKey;
+  const checkoutAvailable = monitorCheckoutEnabled && planKey === monitorOffer.planKey;
 
   async function startCheckout() {
+    if (!checkoutAvailable) return;
     setError(null);
     setLoading(true);
     trackEvent("checkout_start", {
       plan_key: planKey,
-      founding_promo: showFounding ? foundingPromo.stripeCode : "",
+      offer_key: monitorOffer.key,
     });
     try {
       if (!SUPABASE_URL || !SUPABASE_ANON) {
@@ -45,25 +46,51 @@ export function StripeCheckoutButton({ planKey, label, className, showTrust = tr
           },
           body: JSON.stringify({
             planKey,
-            applyFoundingPromo: showFounding,
+            offerKey: monitorOffer.key,
             attribution: getFirstTouchAttribution(),
           }),
         },
       );
-      const payload = (await response.json()) as { url?: string; error?: string; detail?: string };
-      if (!response.ok || !payload.url) {
-        if (payload.error === "stripe_not_configured") {
-          throw new Error("Stripe is not connected yet. Add STRIPE_SECRET_KEY to continue.");
-        }
-        throw new Error(payload.detail || payload.error || "Unable to start checkout.");
+      const payload = (await response.json()) as {
+        url?: string;
+        offerKey?: string;
+        amountCents?: number;
+        currency?: string;
+        interval?: string;
+      };
+      if (!response.ok || !payload.url ||
+          payload.offerKey !== monitorOffer.key ||
+          payload.amountCents !== monitorOffer.amountCents ||
+          payload.currency !== monitorOffer.currency ||
+          payload.interval !== monitorOffer.interval) {
+        throw new Error("The $29/month checkout is unavailable. No payment was taken.");
+      }
+      const checkoutUrl = new URL(payload.url);
+      if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.stripe.com") {
+        throw new Error("The $29/month checkout is unavailable. No payment was taken.");
       }
       trackEvent("checkout_created", { plan_key: planKey });
-      window.location.href = payload.url;
+      window.location.href = checkoutUrl.href;
     } catch (err) {
       trackEvent("checkout_fail", { plan_key: planKey });
       setError(err instanceof Error ? err.message : "Checkout failed.");
       setLoading(false);
     }
+  }
+
+  if (!checkoutAvailable) {
+    return (
+      <div className="grid gap-1.5">
+        <Link href="/contact/#contact-form" className={className}>
+          Ask about Monitor · $29/month
+        </Link>
+        {showTrust ? (
+          <p className="text-center text-[11px] leading-snug text-slate-500">
+            Online checkout is not open yet. No payment required.
+          </p>
+        ) : null}
+      </div>
+    );
   }
 
   return (
@@ -78,9 +105,7 @@ export function StripeCheckoutButton({ planKey, label, className, showTrust = tr
       </button>
       {showTrust && !error ? (
         <p className="text-center text-[11px] leading-snug text-slate-500">
-          {showFounding
-            ? `${foundingPromo.brandCode}: ${foundingPromo.introPrice}/mo for ${foundingPromo.months} months (code ${foundingPromo.stripeCode}), then ${foundingPromo.regularPrice}/mo. Cancel anytime.`
-            : "Monthly billing. Cancel anytime. No long-term contract."}
+          $29/month. Cancel anytime. No long-term contract.
         </p>
       ) : null}
       {error ? (

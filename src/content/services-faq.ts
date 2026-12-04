@@ -22,7 +22,7 @@ export const servicesFaq: ServiceFaqItem[] = [
   {
     question: "Which plan fits an independent restaurant with one location?",
     answer:
-      "Start with the free snapshot. Monitor is the simplest monthly check-in. Growth adds competitor and conversion work. Elevate is for owners who want deeper menu, pricing, and hands-on support.",
+      "Start with the free snapshot. If you want ongoing scorecards, Signal Monitor is $29/month.",
   },
   {
     question: "Do you work outside Cincinnati?",

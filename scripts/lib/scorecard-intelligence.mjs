@@ -86,17 +86,19 @@ function scoreBand(score) {
  * @param {Array<{key?:string, label?:string, score:number|null}>} pillars
  * @param {Array<{name?:string, google_rating?:number, google_review_count?:number}>} [competitors]
  */
-export function buildEvidenceSwot(categoryScores = [], pillars = [], competitors = []) {
+export function buildEvidenceSwot(categoryScores = [], pillars = [], competitors = [], options = {}) {
+  const { limited = false, waitEvidence = null, demo = false } = options;
   const cats = (categoryScores || [])
     .filter((r) => r && Number.isFinite(r.score))
     .map((r) => ({
       category: String(r.category || "").toLowerCase(),
       score: Number(r.score),
-      mentions: Number.isFinite(Number(r.mentions)) ? Number(r.mentions) : null,
+      mentions: r.mentions != null && Number.isFinite(Number(r.mentions)) ? Number(r.mentions) : null,
     }));
 
-  const sortedHigh = [...cats].sort((a, b) => b.score - a.score);
-  const sortedLow = [...cats].sort((a, b) => a.score - b.score);
+  const eligible = cats.filter((row) => row.mentions != null && row.mentions >= 3);
+  const sortedHigh = [...eligible].sort((a, b) => b.mentions - a.mentions || b.score - a.score);
+  const sortedLow = [...eligible].sort((a, b) => a.score - b.score);
 
   const strengths = sortedHigh
     .filter((r) => r.score >= 85)
@@ -104,10 +106,12 @@ export function buildEvidenceSwot(categoryScores = [], pillars = [], competitors
     .map((r) => {
       const mentions =
         r.mentions != null ? `${r.mentions} mention${r.mentions === 1 ? "" : "s"}` : "theme evidence";
-      return `${humanCategory(r.category)} scores ${r.score} (${scoreBand(r.score)}, ${mentions}) — ${CATEGORY_FOCUS[r.category] || "Guests praise this area."} Protect it in training so it stays a differentiator.`;
+      return limited
+        ? `${humanCategory(r.category)} is an early positive signal (${mentions}); look for repeat evidence next period.`
+        : `${humanCategory(r.category)} scores ${r.score} (${mentions}) — ${CATEGORY_FOCUS[r.category] || "Guests praise this area."}`;
     });
 
-  const weaknesses = sortedLow
+  const weaknesses = (limited ? [] : sortedLow)
     .filter((r) => r.score < 80)
     .slice(0, 3)
     .map((r) => {
@@ -117,12 +121,12 @@ export function buildEvidenceSwot(categoryScores = [], pillars = [], competitors
       return `${humanCategory(r.category)} at ${r.score} (${scoreBand(r.score)}, ${mentions}) — ${action}`;
     });
 
-  const pillarLow = (pillars || [])
+  const pillarLow = (limited ? [] : pillars || [])
     .filter((p) => p && p.score != null && Number.isFinite(p.score) && p.score < 80)
     .sort((a, b) => a.score - b.score);
 
   const opportunities = [];
-  for (const w of sortedLow.filter((r) => r.score < 80).slice(0, 2)) {
+  for (const w of (limited ? [] : sortedLow).filter((r) => r.score < 80).slice(0, 2)) {
     opportunities.push(
       `30-day playbook: lift ${humanCategory(w.category)} from ${w.score} toward 85 — ${CATEGORY_ACTIONS[w.category] || "weekly theme review + owner accountability."}`,
     );
@@ -134,73 +138,64 @@ export function buildEvidenceSwot(categoryScores = [], pillars = [], competitors
       `Pillar focus: ${label} (${pillarLow[0].score}). ${pb?.fix || "Pick one floor behavior to coach every shift for two weeks."}`,
     );
   }
-  opportunities.push(
-    "Convert praise into demand: refresh Google posts and website CTAs with the language guests already use in 5★ reviews.",
-  );
+  if (waitEvidence) opportunities.push(waitEvidence);
+  if (limited && !demo) opportunities.push("Collect another sample before making operating changes.");
 
   const threats = [];
-  const peer = (competitors || []).filter((c) => c && Number.isFinite(Number(c.google_rating)));
+  const peer = (competitors || []).filter((c) => c?.google_rating != null && Number.isFinite(Number(c.google_rating)));
   if (peer.length) {
     const best = [...peer].sort((a, b) => Number(b.google_rating) - Number(a.google_rating))[0];
     const vol = Number.isFinite(Number(best.google_review_count))
       ? `${best.google_review_count} reviews`
       : "active review volume";
     threats.push(
-      `Local peer pressure: ${best.name || "A nearby competitor"} at ${best.google_rating}★ (${vol}) can win Maps shortlists if your weakest themes stay unanswered.`,
-    );
-  } else {
-    threats.push(
-      "Local competitors with faster review response and clearer value messaging capture high-intent “near me” searches even at similar star ratings.",
+      `Highest Google rating among the peers on file: ${best.name || "A nearby venue"} at ${best.google_rating}★ (${vol}). This does not measure search rank or conversion.`,
     );
   }
-  if (weaknesses.length) {
-    threats.push(
-      "Theme compounding: when the same weakness repeats in public reviews, new guests treat it as a pattern—not a one-off—before they visit.",
-    );
-  } else {
-    threats.push(
-      "Complacency risk: strong scores without weekly theme triage still soften when volume dips or a busy season stresses the floor.",
-    );
-  }
-  threats.push(
-    "Inbox-only tools (alert + AI reply) without ops scorecards leave owners reacting to stars instead of fixing the floor causes behind them.",
-  );
 
   const topStrength = sortedHigh[0];
   const topWeak = sortedLow[0];
-  const executiveSummary = [
+  const executiveSummary = demo
+    ? "This demonstration uses sample data. No restaurant conclusions are supported."
+    : limited
+      ? [
+          topStrength
+            ? `Early signal: ${humanCategory(topStrength.category).toLowerCase()} was a positive theme in ${topStrength.mentions} mentions.`
+            : "This sample did not establish a recurring strength.",
+          waitEvidence || "Keep watching for repeat patterns before making an operating change.",
+        ].join(" ")
+      : [
     topStrength
-      ? `Lead with ${humanCategory(topStrength.category)} (${topStrength.score}) — make that the public promise.`
+      ? `${humanCategory(topStrength.category)} was a positive theme in ${topStrength.mentions} mentions.`
       : "Build clearer theme volume so strengths can be named with confidence.",
     topWeak && topWeak.score < 80
       ? `Primary risk: ${humanCategory(topWeak.category)} at ${topWeak.score}. One owner, one weekly metric, 30 days.`
-      : "No category is critically soft — protect consistency as review volume grows.",
+      : "No theme had both several mentions and a below-threshold score.",
     pillarLow[0]
       ? `Headline pillar to watch: ${pillarLow[0].label || humanCategory(pillarLow[0].key)} (${pillarLow[0].score}).`
-      : "Meta-pillars are holding — keep the 45/30/25 Experience / Ops / Emotional blend green.",
-  ].join(" ");
+      : "",
+  ].filter(Boolean).join(" ");
 
   return {
-    version: 2,
+    version: 3,
     generated_at: new Date().toISOString(),
     executive_summary: executiveSummary,
     strengths: strengths.length
       ? strengths
-      : ["Guest sentiment supports your core experience when positive themes cluster — keep naming and protecting them."],
+      : [demo ? "Not assessed in a live sample." : "No recurring strength met the evidence threshold in this sample."],
     weaknesses: weaknesses.length
       ? weaknesses
-      : ["No category scored below 80 this period — maintain standards as volume and peak pressure rise."],
+      : [limited ? "No corrective action is justified from this limited sample alone." : "No below-threshold theme had several mentions this period."],
     opportunities: opportunities.slice(0, 4),
     threats: threats.slice(0, 3),
-    differentiator:
-      "Guest Signal turns review language into pillar scores + floor playbooks. Competitors sell inboxes and AI replies; you get an operator scorecard.",
+    differentiator: null,
   };
 }
 
 /**
  * @param {Array<{key:string, score:number|null, label?:string}>} pillars
  */
-export function buildPillarIntelligence(pillars = []) {
+export function buildPillarIntelligence(pillars = [], { limited = false } = {}) {
   return (pillars || []).map((p) => {
     const meta = PILLAR_PLAYBOOKS[p.key] || {
       label: p.label || humanCategory(p.key),
@@ -210,7 +205,7 @@ export function buildPillarIntelligence(pillars = []) {
       fix: "Assign an owner and review weekly.",
     };
     const score = p.score;
-    const band = scoreBand(score);
+    const band = limited && score != null ? "directional" : scoreBand(score);
     return {
       key: p.key,
       label: meta.label,
@@ -218,13 +213,13 @@ export function buildPillarIntelligence(pillars = []) {
       band,
       weight_label: meta.weightLabel,
       why_it_matters: meta.why,
-      protect_move: meta.win,
-      thirty_day_playbook: score != null && score < 85 ? meta.fix : meta.win,
+      protect_move: limited ? "Watch for repeat evidence next period." : meta.win,
+      thirty_day_playbook: limited ? "Watch for repeat evidence before changing operations." : score != null && score < 85 ? meta.fix : meta.win,
     };
   });
 }
 
-export function buildExecutiveBrief({ overallScore, periodLabel, swot, pillars }) {
+export function buildExecutiveBrief({ overallScore, periodLabel, swot, pillars, limited = false }) {
   const low = (pillars || []).filter((p) => p.score != null && p.score < 80);
   const high = (pillars || []).filter((p) => p.score != null && p.score >= 85);
   return {
@@ -232,8 +227,8 @@ export function buildExecutiveBrief({ overallScore, periodLabel, swot, pillars }
     period_label: periodLabel || null,
     headline_score: overallScore ?? null,
     summary: swot?.executive_summary || null,
-    protect: high.slice(0, 2).map((p) => `${p.label || p.key}: ${p.score}`),
-    fix_now: low.slice(0, 2).map((p) => `${p.label || p.key}: ${p.score}`),
+    protect: limited ? [] : high.slice(0, 2).map((p) => `${p.label || p.key}: ${p.score}`),
+    fix_now: limited ? [] : low.slice(0, 2).map((p) => `${p.label || p.key}: ${p.score}`),
     differentiator: swot?.differentiator || null,
   };
 }

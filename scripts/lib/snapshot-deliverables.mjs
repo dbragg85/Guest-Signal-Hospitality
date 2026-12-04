@@ -7,12 +7,7 @@ import {
   buildExecutiveBrief,
   buildPillarIntelligence,
 } from "./scorecard-intelligence.mjs";
-
-const PLAN_LABELS = {
-  signal_monitor: { name: "Signal Monitor", price: "$149/mo" },
-  signal_growth: { name: "Signal Growth", price: "$499/mo" },
-  signal_elevate: { name: "Signal Elevate", price: "$999/mo" },
-};
+import { reviewSourceCoverage, summarizeWaitEvidence } from "./scorecard-evidence.mjs";
 
 const CATEGORY_FOCUS = {
   food: "Menu execution and consistency — what guests say about taste, portions, and value.",
@@ -55,7 +50,34 @@ function scoreBand(score) {
  * @param {string} url
  * @returns {Promise<{ ok: boolean, notes: string[], checks: Record<string, boolean> }>}
  */
-export async function auditWebsite(url) {
+export function detectOrderCta(html) {
+  const elements = String(html ?? "")
+    .replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi);
+  const ctaText = /\b(?:mobile order(?:ing)?|order ahead|order (?:online|now|pickup|delivery)|online ordering|mobile ordering|reserve(?: a table| now)?|book (?:a table|now)|make a reservation|order for (?:pickup|delivery))\b/i;
+  for (const [, , attributes, contents] of elements) {
+    const label = attributes.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] ?? "";
+    const rendered = contents.replace(/<[^>]+>/g, " ").replace(/&(?:nbsp|#160|#xA0);/gi, " ").replace(/\s+/g, " ");
+    if (ctaText.test(`${label} ${rendered}`)) return true;
+    const href = attributes.match(/(?:^|\s)href\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i);
+    if (!href) continue;
+    try {
+      const target = new URL(href[1] ?? href[2] ?? href[3], "https://example.invalid");
+      if (!["https:", "http:"].includes(target.protocol)) continue;
+      if (/\/(?:gift-cards?|loyalty|rewards)(?:\/|$)/i.test(target.pathname)) continue;
+      const toast = /(?:^|\.)toasttab\.com$/i.test(target.hostname);
+      if (
+        (toast && /^\/(?:online|order)(?:\/|$)/i.test(target.pathname)) ||
+        /\/(?:order-(?:online|ahead)|online-ordering|reservations?|book-a-table)(?:\/|$)/i.test(target.pathname)
+      ) return true;
+    } catch {
+      // A malformed link is not live evidence of a customer action.
+    }
+  }
+  return false;
+}
+
+export async function auditWebsite(url, fetchPage = fetch) {
   const href = cleanUrl(url);
   if (!href) {
     return {
@@ -68,19 +90,18 @@ export async function auditWebsite(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(href, {
+    const res = await fetchPage(href, {
       signal: controller.signal,
       redirect: "follow",
       headers: { "User-Agent": "GuestSignalSnapshotBot/1.0 (+https://guestsignalhospitality.com)" },
     });
+    if (!res.ok) return { ok: false, notes: [`Website scan returned HTTP ${res.status}; order links and mobile layout were not verified.`], checks: {} };
     const html = await res.text();
-    const lower = html.toLowerCase();
     const hasViewport = /<meta[^>]+name=["']viewport["']/i.test(html);
     const hasTitle = /<title[^>]*>[^<]+<\/title>/i.test(html);
     const hasDescription = /<meta[^>]+name=["']description["'][^>]+content=["'][^"']+/i.test(html);
     const hasHttps = href.startsWith("https://");
-    const hasOrderCta =
-      /\b(order online|reserve|reservation|book a table|order now|delivery|pickup)\b/i.test(html);
+    const hasOrderCta = detectOrderCta(html);
     const notes = [
       `Loaded ${href} (${res.status}) for a lightweight health scan.`,
       hasHttps
@@ -94,20 +115,19 @@ export async function auditWebsite(url) {
         ? "Meta description present."
         : "No meta description — opportunity to clarify cuisine and location in search results.",
       hasOrderCta
-        ? "Guest-facing order, reserve, or delivery CTA language detected on the page."
-        : "No obvious reserve/order CTA in page copy — worth surfacing phone, booking, or online order paths above the fold.",
+        ? "The fetched page contains an ordering or reservation link or button. Its placement and checkout were not tested."
+        : "The fetched page did not confirm an ordering or reservation link. Check the live site on a phone before recommending a change.",
     ];
     return {
       ok: res.ok,
       notes,
       checks: { hasViewport, hasTitle, hasDescription, hasHttps, hasOrderCta },
     };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       notes: [
-        `Could not fetch ${href} (${String(err?.message || err).slice(0, 120)}).`,
-        "We still captured review and Google visibility signals; re-submit with a public URL if the site blocks automated checks.",
+        "The website scan did not complete. Order links and mobile layout were not verified.",
       ],
       checks: {},
     };
@@ -162,8 +182,17 @@ function buildSeoNotes(websiteAudit, lead, cityState) {
   return bullets;
 }
 
-function topPriorities(categoryScores) {
+function topPriorities(categoryScores, { limited, waitEvidence }) {
+  if (limited) {
+    const rows = [];
+    if (waitEvidence) rows.push(`Watch pickup and wait times: ${waitEvidence}`);
+    const strongest = categoryScores.filter((row) => row.score >= 85 && row.mentions >= 3)
+      .sort((a, b) => b.mentions - a.mentions || b.score - a.score)[0];
+    if (strongest) rows.push(`Protect ${humanCategory(strongest.category).toLowerCase()}: ${strongest.mentions} theme mentions; keep the current standard and look for repeat evidence next period.`);
+    return [...rows, "Collect more feedback before changing staffing, menus, or service standards."];
+  }
   return [...categoryScores]
+    .filter((row) => row.score < 80 && row.mentions >= 3)
     .sort((a, b) => a.score - b.score)
     .slice(0, 3)
     .map((row, idx) => {
@@ -172,7 +201,7 @@ function topPriorities(categoryScores) {
     });
 }
 
-function competitorNotes(competitors, lead) {
+function competitorNotes(competitors) {
   if (competitors?.length) {
     return competitors.slice(0, 5).map((c) => {
       const rating = c.google_rating != null ? `${c.google_rating}★` : "rating n/a";
@@ -181,35 +210,23 @@ function competitorNotes(competitors, lead) {
       return `${c.name} — ${rating}, ${count}, ~${dist} (${c.cuisine_style || "peer"})`;
     });
   }
-  const city = lead?.city ? ` near ${lead.city}` : "";
   return [
-    `Baseline positioning uses your review themes${city}; Signal Growth adds tracked peer sets (up to five locations) with rating and visibility comparisons.`,
+    "No peer venues were measured in this snapshot; we did not infer market position from your reviews.",
     "Share competitor names on intake if you want them curated into your next scorecard refresh.",
   ];
 }
 
 function planFitBlock(lead) {
-  const key = String(lead?.recommended_plan || "signal_monitor").trim();
-  const meta = PLAN_LABELS[key] || PLAN_LABELS.signal_monitor;
-  let rationale =
-    "Based on your intake priority, Monitor is the natural starting point for review visibility and alerts.";
-  if (key === "signal_growth") {
-    rationale =
-      "Your focus maps to active visibility, performance insights, and competitor context — Signal Growth is the recommended fit.";
-  } else if (key === "signal_elevate") {
-    rationale =
-      "Your focus maps to managed reputation, menu intelligence, and executive reporting — Signal Elevate is the recommended fit.";
-  }
   const summary = lead?.snapshot_summary;
-  if (summary && typeof summary === "object" && summary.priorityLabel) {
-    rationale = `You selected “${summary.priorityLabel}” at intake. ${rationale}`;
-  }
+  const priority = summary && typeof summary === "object" && summary.priorityLabel
+    ? `You selected “${summary.priorityLabel}” at intake. `
+    : "";
   return {
-    key,
-    name: meta.name,
-    price: meta.price,
-    rationale,
-    ctaPath: `/services/inquiry/?plan=${key}`,
+    key: "signal_monitor",
+    name: "Signal Monitor",
+    price: "$29/month",
+    rationale: `${priority}The free snapshot gives you a baseline. Signal Monitor is optional if you want to track changes with monthly scorecards.`,
+    ctaPath: "/services/",
   };
 }
 
@@ -223,33 +240,57 @@ export async function buildSnapshotDeliverablesForScorecard({
   categoryScores,
   pillars,
   googleCount,
+  yelpCount = null,
+  totalReviews = null,
+  confidenceLevel,
+  reviewSourceNote,
+  periodReviews = [],
+  periodStartIso,
+  periodEndIso,
   periodLabel,
   competitors,
+  websiteFetch,
 }) {
-  const websiteAudit = await auditWebsite(lead?.website_url);
-  const swot = buildEvidenceSwot(categoryScores, pillars, competitors);
-  const pillarIntel = buildPillarIntelligence(pillars);
+  const websiteAudit = await auditWebsite(lead?.website_url, websiteFetch);
+  const coverage = reviewSourceCoverage({ note: reviewSourceNote, googleCount, yelpCount });
+  const demo = coverage.some((row) => row.status === "demo");
+  const limited = demo || confidenceLevel === "low" || (totalReviews != null && totalReviews < 20);
+  const waitEvidence = demo ? null : summarizeWaitEvidence(periodReviews);
+  const useCategories = demo ? [] : categoryScores;
+  const swot = buildEvidenceSwot(useCategories, pillars, competitors, { limited, waitEvidence, demo });
+  const pillarIntel = demo ? [] : buildPillarIntelligence(pillars, { limited });
   const executiveBrief = buildExecutiveBrief({
-    overallScore,
+    overallScore: demo ? null : overallScore,
     periodLabel,
     swot,
     pillars: pillarIntel,
+    limited,
   });
-  const priorities = topPriorities(categoryScores);
+  const priorities = demo ? [] : topPriorities(useCategories, { limited, waitEvidence });
   const planFit = planFitBlock(lead);
 
-  const sentimentBullets = categoryScores.length
-    ? categoryScores
+  const sentimentBullets = useCategories.length
+    ? useCategories
         .slice()
         .sort((a, b) => b.mentions - a.mentions)
         .slice(0, 5)
         .map(
           (r) =>
-            `${humanCategory(r.category)}: ${scoreBand(r.score)} (${r.score}) — ${r.mentions} mention(s) in ${periodLabel}.`,
+            r.mentions < 3
+              ? `${humanCategory(r.category)}: ${r.mentions} theme mention(s); too few for a firm conclusion.`
+              : `${humanCategory(r.category)}: ${r.mentions} theme mentions in ${periodLabel}${limited ? ", early signal only." : `; score ${r.score}.`}`,
         )
     : ["Insufficient categorized mentions in this period — volume may be low or themes are still clustering."];
 
   const items = [
+    {
+      key: "review_coverage",
+      title: "Evidence behind this snapshot",
+      summary: demo
+        ? "This is a demonstration using sample data, not a live customer assessment."
+        : `${periodStartIso && periodEndIso ? `${periodStartIso} through ${periodEndIso}` : periodLabel}${totalReviews != null ? ` · ${totalReviews} reviews analyzed` : ""}${limited ? " · limited sample; treat scores as directional" : ""}.`,
+      bullets: coverage.map((row) => `${row.label}${row.count == null ? "" : `: ${row.count} analyzed`} — ${row.detail}`),
+    },
     {
       key: "executive_brief",
       title: "Owner executive brief",
@@ -268,8 +309,9 @@ export async function buildSnapshotDeliverablesForScorecard({
       key: "guest_signal_score",
       title: "Guest Signal Score",
       summary:
-        overallScore != null
-          ? `Headline score ${overallScore} for ${periodLabel} — weighted pillars (45% Experience / 30% Ops / 25% Emotional), not a vanity star average.`
+        demo ? "Not reported for sample data."
+          : overallScore != null
+          ? `${limited ? "Directional score" : "Weighted score"} ${overallScore} for ${periodLabel}. It is not a star rating or a market benchmark.`
           : "Score pending sufficient review volume in the scoring window.",
     },
     {
@@ -292,7 +334,7 @@ export async function buildSnapshotDeliverablesForScorecard({
       key: "gbp_visibility",
       title: "Google Business Profile visibility notes",
       summary: "Listing health and review coverage signals tied to how you show up on Maps and Search.",
-      bullets: buildGbpNotes(lead, { googleCount, periodLabel }),
+      bullets: demo ? ["Google Business Profile was not verified for this sample."] : buildGbpNotes(lead, { googleCount, periodLabel }),
     },
     {
       key: "website_mobile_health",
@@ -309,35 +351,33 @@ export async function buildSnapshotDeliverablesForScorecard({
     {
       key: "competitor_positioning",
       title: "Competitor positioning notes",
-      summary: "How you compare to nearby peers on ratings and review volume where data is available.",
-      bullets: competitorNotes(competitors, lead),
+      summary: competitors?.length ? "Ratings and review volume for the peer listings on file." : "No measured comparison available.",
+      bullets: competitorNotes(competitors),
     },
     {
       key: "top_priorities",
-      title: "Top 3 action priorities",
-      summary: "Operational next steps ranked from the lowest-scoring guest themes this period.",
-      bullets: priorities.length ? priorities : ["Submit additional review volume or extend the window for sharper priorities."],
+      title: limited ? "What to watch next" : "Action priorities",
+      summary: limited ? "Validate early signals before making operating changes." : "Actions flagged only where several mentions support a below-threshold theme.",
+      bullets: priorities.length ? priorities : ["No sufficiently supported action was flagged in this window."],
     },
     {
       key: "plan_fit",
-      title: "Recommended plan fit",
-      summary: `${planFit.name} (${planFit.price}) — ${planFit.rationale}`,
+      title: "Optional ongoing monitoring",
+      summary: `${planFit.name} (${planFit.price}). ${planFit.rationale}`,
       bullets: [
-        `Signal Monitor ($149/mo) — foundational monitoring.`,
-        `Signal Growth ($499/mo) — performance insights and competitor tracking.`,
-        `Signal Elevate ($999/mo) — menu intelligence and managed execution.`,
+        "Under $1 a day on average.",
       ],
     },
   ];
 
   return {
     snapshot_deliverables: {
-      version: 2,
+      version: 3,
       generated_at: new Date().toISOString(),
       period_label: periodLabel,
       items,
       recommended_plan: planFit,
-      guest_signal_score: overallScore,
+      guest_signal_score: demo ? null : overallScore,
       executive_brief: executiveBrief,
       pillar_intelligence: pillarIntel,
     },

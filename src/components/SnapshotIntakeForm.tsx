@@ -230,7 +230,7 @@ export function SnapshotIntakeForm() {
               </Link>
               {" · "}
               <Link href="/services/" className="font-semibold underline">
-                Compare all plans
+                See what is included
               </Link>
             </p>
           </div>
@@ -255,7 +255,7 @@ export function SnapshotIntakeForm() {
           Free snapshot: your score, themes, and next three fixes
         </h2>
         <p className="mt-3 text-lg text-slate-600">
-          Takes about two minutes. No card. We read Google and Yelp, then send a private scorecard
+          Takes about two minutes. No card. We use available review sources, then send a private scorecard
           you can use in the next manager meeting.
         </p>
 
@@ -275,7 +275,7 @@ export function SnapshotIntakeForm() {
           <div className="min-w-0">
             <p className="text-sm font-semibold text-slate-900">Already know you need monthly monitoring?</p>
             <p className="mt-1 text-sm text-slate-600">
-              Skip the free snapshot queue and start Signal Monitor now—scorecard every month, cancel anytime.
+              Signal Monitor is $29/month for ongoing scorecards. The free snapshot needs no payment.
             </p>
           </div>
           <div className="mt-3 min-w-[14rem] shrink-0 sm:mt-0">

@@ -84,8 +84,7 @@ export default function GuestSignalVsReviewToolsPage() {
                 <strong>Owner executive brief</strong> — one paragraph: what to protect, what to fix.
               </li>
               <li>
-                <strong>Price built for independents</strong> — Monitor from $149/mo (founding promo
-                available), not a $299+ enterprise stack.
+                <strong>Price built for independents</strong> — Signal Monitor at $29/month (under $1 a day on average), not a $299+ enterprise stack.
               </li>
             </ul>
           </div>

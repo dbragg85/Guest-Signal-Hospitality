@@ -19,7 +19,7 @@ export default function ContactPage() {
           <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">How can we help?</h1>
           <p className="mt-3 text-slate-600">
             Use this form for plan questions, partnerships, or account help. Ready to start? Grab a
-            free snapshot or begin Signal Monitor below.
+            free snapshot or ask about the $29/month Signal Monitor plan.
           </p>
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-start">
             <Link href="/snapshot/" className="btn-primary inline-block px-6 py-3 text-center">
@@ -42,7 +42,9 @@ export default function ContactPage() {
           </section>
         }
       >
-        <LeadIntakeForm mode="contact" />
+        <div id="contact-form" className="scroll-mt-28">
+          <LeadIntakeForm mode="contact" />
+        </div>
       </Suspense>
     </div>
   );

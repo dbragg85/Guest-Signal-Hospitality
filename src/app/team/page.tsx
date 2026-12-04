@@ -137,8 +137,7 @@ export default function TeamPage() {
                 <li className="flex items-start gap-2">
                   <span className="text-slate-400">•</span>
                   <span>
-                    Cadence that scales from free snapshot → Monitor ($99 intro / $149) → Growth
-                    ($499) → Elevate ($999)
+                    Start with a free snapshot, then track changes with Signal Monitor at $29/month.
                   </span>
                 </li>
               </ul>

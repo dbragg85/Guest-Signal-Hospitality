@@ -7,14 +7,14 @@ import { brand } from "@/content/site";
 export const metadata: Metadata = {
   title: "Free Restaurant Review Scorecard Snapshot",
   description:
-    "Request a free Guest Signal snapshot: Google and Yelp review themes, Guest Signal Score pillars, SWOT preview, and three floor priorities—delivered for independent restaurants.",
+    "Request a free Guest Signal snapshot: Review themes, Guest Signal Score, sample size, and practical floor priorities for independent restaurants.",
   alternates: {
     canonical: "/snapshot/",
   },
   openGraph: {
     title: `Free Restaurant Review Scorecard Snapshot | ${brand.name}`,
     description:
-      "Complimentary dual-source review scorecard for independent restaurants—themes, pillars, and weekly moves.",
+      "Complimentary review scorecard for independent restaurants, with source coverage and practical next steps.",
     url: "/snapshot/",
   },
 };
@@ -29,7 +29,7 @@ export default function SnapshotPage() {
         name: "What is a free Guest Signal snapshot?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "A complimentary restaurant review scorecard from Google and Yelp: a headline Guest Signal Score, theme friction, SWOT preview, and three practical priorities for your floor.",
+          text: "A complimentary scorecard from review sources that are available and permitted, with coverage, guest themes, and up to three practical priorities.",
         },
       },
       {
@@ -66,8 +66,7 @@ export default function SnapshotPage() {
             Free restaurant review scorecard snapshot
           </h1>
           <p className="mt-3 text-lg text-slate-600">
-            See how guests talk about your restaurant on Google and Yelp—pillars, themes, and three
-            moves—before you buy a monthly plan.
+            See what guests say in the reviews we can include and get up to three practical next steps before you subscribe.
           </p>
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
             <Link
@@ -109,8 +108,8 @@ export default function SnapshotPage() {
             <div className="p-5">
               <h3 className="font-semibold text-slate-950">What do I get?</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">
-                A dual-source read of recent reviews, a headline score, theme friction, SWOT preview,
-                and three floor priorities—not a vanity star average.
+                A read of recent reviews from available sources, a directional score, what guests mention,
+                and up to three practical next steps. Your snapshot shows source coverage and sample size.
               </p>
             </div>
             <div className="p-5">

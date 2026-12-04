@@ -6,27 +6,12 @@ const SITE_ORIGIN =
 
 const IS_PRODUCTION = SITE_ORIGIN.includes("guestsignalhospitality.com");
 
-/** Stripe promotion codes cannot include "#". Market as GUEST#1; code is GUEST1. */
-const FOUNDING_PROMO_CODE = "GUEST1";
-const FOUNDING_MAX_REDEMPTIONS = 100;
-
-const PLAN_PRICES: Record<string, { envKey: string; name: string; amount: number }> = {
-  signal_monitor: {
-    envKey: "STRIPE_PRICE_SIGNAL_MONITOR",
-    name: "Signal Monitor",
-    amount: 14900,
-  },
-  signal_growth: {
-    envKey: "STRIPE_PRICE_SIGNAL_GROWTH",
-    name: "Signal Growth",
-    amount: 49900,
-  },
-  signal_elevate: {
-    envKey: "STRIPE_PRICE_SIGNAL_ELEVATE",
-    name: "Signal Elevate",
-    amount: 99900,
-  },
-};
+// A versioned, server-owned offer. Old clients and arbitrary prices fail closed.
+const MONITOR_OFFER = "monitor-29-v1";
+const MONITOR_PLAN = "signal_monitor";
+const MONITOR_AMOUNT = 2900;
+const MONITOR_CURRENCY = "usd";
+const MONITOR_INTERVAL = "month";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -53,107 +38,6 @@ function json(req: Request, body: Record<string, unknown>, status = 200) {
   });
 }
 
-async function stripeForm(
-  stripeKey: string,
-  method: string,
-  path: string,
-  body?: URLSearchParams | Record<string, string>,
-) {
-  const encoded =
-    body instanceof URLSearchParams
-      ? body
-      : body
-        ? new URLSearchParams(body)
-        : undefined;
-  const response = await fetch(`https://api.stripe.com/v1${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${stripeKey}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: encoded,
-  });
-  const payload = await response.json();
-  return { ok: response.ok, status: response.status, payload };
-}
-
-/** Ensure GUEST1 exists: $50 off Monitor for 3 months, max 100 redemptions. */
-async function ensureFoundingPromoId(
-  stripeKey: string,
-): Promise<{ promoId: string | null; error?: string; couponId?: string }> {
-  const listed = await stripeForm(
-    stripeKey,
-    "GET",
-    `/promotion_codes?code=${encodeURIComponent(FOUNDING_PROMO_CODE)}&limit=5`,
-  );
-  if (!listed.ok) {
-    return {
-      promoId: null,
-      error: `list_promo: ${listed.payload?.error?.message || listed.status}`,
-    };
-  }
-
-  const codes = Array.isArray(listed.payload?.data) ? listed.payload.data : [];
-  const usable = codes.find(
-    (row: { id?: string; active?: boolean; times_redeemed?: number; max_redemptions?: number | null }) =>
-      row?.active !== false &&
-      !(
-        typeof row.times_redeemed === "number" &&
-        typeof row.max_redemptions === "number" &&
-        row.times_redeemed >= row.max_redemptions
-      ),
-  );
-  if (usable?.id) {
-    const couponRef = (usable as { coupon?: string | { id?: string } }).coupon;
-    const existingCouponId =
-      typeof couponRef === "string" ? couponRef : couponRef?.id;
-    return { promoId: String(usable.id), couponId: existingCouponId };
-  }
-
-  if (codes.length > 0) {
-    return { promoId: null, error: "GUEST1 exists but is exhausted or inactive" };
-  }
-
-  const coupon = await stripeForm(stripeKey, "POST", "/coupons", {
-    id: "guest1_founding_monitor_99",
-    name: "GUEST1 founding Monitor 99 for 3 months",
-    amount_off: "5000",
-    currency: "usd",
-    duration: "repeating",
-    duration_in_months: "3",
-    "metadata[campaign]": "GUEST1_founding",
-    "metadata[brand_code]": "GUEST1",
-  });
-
-  let couponId = coupon.payload?.id ? String(coupon.payload.id) : "";
-  if (!coupon.ok) {
-    // Idempotent: coupon id may already exist
-    const msg = String(coupon.payload?.error?.message || "");
-    if (msg.toLowerCase().includes("already") || coupon.payload?.error?.code === "resource_already_exists") {
-      couponId = "guest1_founding_monitor_99";
-    } else {
-      return { promoId: null, error: `coupon_create: ${msg || coupon.status}` };
-    }
-  }
-
-  // Newer Stripe API versions expect promotion[type]/promotion[coupon]
-  // instead of a top-level `coupon` field.
-  const promo = await stripeForm(stripeKey, "POST", "/promotion_codes", {
-    "promotion[type]": "coupon",
-    "promotion[coupon]": couponId,
-    code: FOUNDING_PROMO_CODE,
-    max_redemptions: String(FOUNDING_MAX_REDEMPTIONS),
-    "metadata[campaign]": "GUEST1_founding",
-    "metadata[brand_code]": "GUEST1",
-  });
-  if (!promo.ok || !promo.payload?.id) {
-    // Fallback: apply coupon id directly at checkout even if code creation fails
-    const err = String(promo.payload?.error?.message || promo.status);
-    return { promoId: null, couponId, error: `promo_create: ${err}` };
-  }
-  return { promoId: String(promo.payload.id), couponId };
-}
-
 const MAX_REQUEST_SIZE = 65536; // 64KB
 
 Deno.serve(async (req) => {
@@ -178,8 +62,9 @@ Deno.serve(async (req) => {
   }
 
   const planKey = String(body.planKey ?? "").trim();
-  const plan = PLAN_PRICES[planKey];
-  if (!plan) return json(req, { error: "invalid_plan" }, 400);
+  if (planKey !== MONITOR_PLAN || body.offerKey !== MONITOR_OFFER) {
+    return json(req, { error: "offer_unavailable" }, 409);
+  }
 
   const email = String(body.email ?? "").trim().toLowerCase();
   if (email && !EMAIL_REGEX.test(email)) {
@@ -200,12 +85,6 @@ Deno.serve(async (req) => {
     const value = String(attribution[key] ?? "").trim();
     if (value) safeAttribution[key] = value.replace(/[\x00-\x1F\x7F]/g, "").slice(0, max);
   }
-  const priceId = Deno.env.get(plan.envKey)?.trim();
-  const wantFounding =
-    planKey === "signal_monitor" &&
-    body.applyFoundingPromo !== false &&
-    Deno.env.get("FOUNDING_PROMO_DISABLED") !== "1";
-
   const params = new URLSearchParams();
   params.set("mode", "subscription");
   params.set("success_url", `${SITE_ORIGIN}/services/?checkout=success&plan=${planKey}`);
@@ -223,51 +102,16 @@ Deno.serve(async (req) => {
     params.set("metadata[customer_email]", email);
   }
 
-  if (priceId) {
-    params.set("line_items[0][price]", priceId);
-    params.set("line_items[0][quantity]", "1");
-  } else {
-    params.set("line_items[0][price_data][currency]", "usd");
-    params.set("line_items[0][price_data][unit_amount]", String(plan.amount));
-    params.set("line_items[0][price_data][recurring][interval]", "month");
-    params.set("line_items[0][price_data][product_data][name]", plan.name);
-    params.set(
-      "line_items[0][price_data][product_data][description]",
-      "Guest Signal Hospitality monthly plan",
-    );
-    params.set(
-      "line_items[0][price_data][product_data][tax_code]",
-      "txcd_10103001",
-    );
-    params.set("line_items[0][quantity]", "1");
-  }
-
-  let appliedPromo: string | null = null;
-  let foundingPromoError: string | undefined;
-  if (wantFounding) {
-    const ensured = await ensureFoundingPromoId(stripeKey);
-    foundingPromoError = ensured.error;
-    if (ensured.promoId) {
-      params.set("discounts[0][promotion_code]", ensured.promoId);
-      params.set("metadata[founding_promo]", FOUNDING_PROMO_CODE);
-      appliedPromo = ensured.promoId;
-    } else if (ensured.couponId) {
-      // Fallback: apply coupon even if promotion code creation failed
-      params.set("discounts[0][coupon]", ensured.couponId);
-      params.set("metadata[founding_promo]", FOUNDING_PROMO_CODE);
-      appliedPromo = ensured.couponId;
-    }
-  }
-
-  // Stripe forbids allow_promotion_codes together with discounts[]
-  if (!appliedPromo) {
-    const introCoupon = Deno.env.get("STRIPE_INTRO_COUPON_ID")?.trim();
-    if (introCoupon && planKey === "signal_monitor") {
-      params.set("discounts[0][coupon]", introCoupon);
-    } else {
-      params.set("allow_promotion_codes", "true");
-    }
-  }
+  params.set("metadata[offer_key]", MONITOR_OFFER);
+  params.set("subscription_data[metadata][offer_key]", MONITOR_OFFER);
+  params.set("subscription_data[metadata][plan_key]", MONITOR_PLAN);
+  params.set("line_items[0][price_data][currency]", MONITOR_CURRENCY);
+  params.set("line_items[0][price_data][unit_amount]", String(MONITOR_AMOUNT));
+  params.set("line_items[0][price_data][recurring][interval]", MONITOR_INTERVAL);
+  params.set("line_items[0][price_data][product_data][name]", "Signal Monitor");
+  params.set("line_items[0][price_data][product_data][description]", "Guest Signal Hospitality monthly monitoring");
+  params.set("line_items[0][price_data][product_data][tax_code]", "txcd_10103001");
+  params.set("line_items[0][quantity]", "1");
 
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
@@ -286,7 +130,9 @@ Deno.serve(async (req) => {
   return json(req, {
     url: payload.url,
     id: payload.id,
-    foundingPromoApplied: Boolean(appliedPromo),
-    ...(foundingPromoError ? { foundingPromoError } : {}),
+    offerKey: MONITOR_OFFER,
+    amountCents: MONITOR_AMOUNT,
+    currency: MONITOR_CURRENCY,
+    interval: MONITOR_INTERVAL,
   });
 });

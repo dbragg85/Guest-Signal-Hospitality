@@ -1,3 +1,5 @@
+import { monitorOffer } from "@/content/monitor-offer";
+
 export type AudienceKey =
   | "independent"
   | "multiUnit"
@@ -42,94 +44,41 @@ export function isPlanInquiryKey(v: string | null): v is PlanInquiryKey {
   return v !== null && Object.prototype.hasOwnProperty.call(PLAN_INQUIRY_LABELS, v);
 }
 
-/** /services: plan progression bridge between free snapshot and paid tiers. */
+/** Single public offer; legacy plan keys are retained for existing accounts. */
 export const servicesPricingContext = {
-  title: "How the plans progress",
-  lead: "Each tier builds on the last—from AI-powered visibility and performance insights to menu intelligence and executive reporting with hands-on execution.",
-  bullets: [
-    "Signal Monitor ($149/mo; GUEST#1 founding $99/mo for 3 months) — foundational guest reputation and visibility monitoring.",
-    "Signal Growth ($499/mo) — restaurant performance insights, value perception trends, sentiment patterns, and monthly opportunity analysis.",
-    "Signal Elevate ($999/mo) — menu intelligence, pricing perception, operational tradeoffs, throughput opportunities, and executive performance reporting.",
-  ],
+  title: "One simple monthly offer",
+  lead: "Start with the free snapshot. Add monthly monitoring only if it helps.",
+  bullets: ["Signal Monitor is $29 per month. Under $1 a day on average."],
 } as const;
 
-export const pricingPlans = [
-  {
-    inquiryKey: "signal_monitor" as const,
-    name: "Signal Monitor",
-    price: "$99",
-    period: "month for 3 months",
-    priceNote: "then $149/mo · code GUEST1",
-    badge: "GUEST#1 founding",
-    description:
-      "Founding rate for the first 100 clients: $99/mo for 3 months, then $149/mo. Cancel anytime.",
-    features: [
-      "Monthly Guest Signal Score with category breakdown",
-      "Google review sentiment monitoring",
-      "Google Business Profile visibility snapshot",
-      "Basic website and mobile health scan",
-      "Reputation risk alerts within 72 hours",
-      "One-page monthly intelligence digest",
-      "AI-assisted review response suggestions, up to 10/month",
-      "Quarterly owner checklist with next-step priorities",
-    ],
-    buttonText: "Start Monitor — $99/mo intro",
-    popular: false,
-  },
-  {
-    inquiryKey: "signal_growth" as const,
-    name: "Signal Growth",
-    price: "$499",
-    period: "month",
-    badge: "Most Popular",
-    description:
-      "A deeper monthly view of guest patterns, local position, and conversion opportunities.",
-    features: [
-      "Everything in Signal Monitor",
-      "Restaurant Performance Insights",
-      "Value perception trend analysis",
-      "Guest sentiment pattern observations",
-      "Competitor positioning summaries (up to 5 local restaurants)",
-      "Monthly opportunity analysis",
-      "Operational bottleneck observations based on guest feedback",
-      "Google Business Profile optimization recommendations",
-      "Local SEO scan and keyword opportunity tracking",
-      "Website conversion and CTA recommendations",
-      "Weekly sentiment breakdown by service theme",
-      "Review generation funnel recommendations",
-      "Monthly growth summary and owner action list",
-    ],
-    buttonText: "Start Signal Growth",
-    popular: true,
-  },
-  {
-    inquiryKey: "signal_elevate" as const,
-    name: "Signal Elevate",
-    price: "$999",
-    period: "month",
-    badge: "Managed support",
-    description:
-      "Hands-on analysis for operators balancing reputation, menu, labor, and revenue.",
-    features: [
-      "Everything in Signal Growth",
-      "Menu Intelligence Analysis",
-      "Menu item sentiment clustering",
-      "Opportunity cost and throughput observations",
-      "Pricing perception indicators",
-      "Guest preference pattern tracking",
-      "Operational tradeoff summaries",
-      "Executive restaurant performance reporting",
-      "Professional review response drafting, up to 30/month",
-      "Social mention and reputation tracking for Instagram, Facebook, and TikTok where applicable",
-      "Guest recovery response playbook",
-      "Priority support with 24-hour response target",
-      "Website optimization recommendations and implementation guidance",
-      "Quarterly competitive intelligence review",
-    ],
-    buttonText: "Start Signal Elevate",
-    popular: false,
-  },
-];
+export const pricingPlans: {
+  inquiryKey: Exclude<PlanInquiryKey, "free_snapshot">;
+  name: string;
+  price: string;
+  period: string;
+  priceNote?: string;
+  badge?: string;
+  description: string;
+  features: string[];
+  buttonText: string;
+  popular: boolean;
+}[] = [{
+  inquiryKey: monitorOffer.planKey,
+  name: monitorOffer.name,
+  price: monitorOffer.price,
+  period: "month",
+  priceNote: monitorOffer.hook,
+  badge: "Self-serve monitoring",
+  description: "A simple monthly scorecard for independent restaurants. Cancel anytime.",
+  features: [
+    "Monthly Guest Signal Score with source coverage and sample size",
+    "Guest review themes and what changed",
+    "Practical priorities for your next manager meeting",
+    "One-page monthly intelligence digest",
+  ],
+  buttonText: "Start Signal Monitor · $29/month",
+  popular: false,
+}];
 
 export const freeSnapshot = {
   inquiryKey: "free_snapshot" as const,
@@ -151,12 +100,12 @@ export const freeSnapshot = {
 export const servicesPageSeo = {
   title: "Restaurant Reputation, SEO & Google Visibility Plans",
   intro:
-    "Choose how much help you want turning reviews and visibility data into a short, useful action list.",
+    "Turn reviews into a short, useful action list with one $29 monthly plan.",
   supporting:
-    "Every plan includes a scorecard, recurring guest themes, and clear next steps. Higher tiers add competitor, conversion, menu, and hands-on support.",
+    "Signal Monitor gives you a monthly scorecard, recurring guest themes, and clear next steps.",
   snapshotHeading: "Start with a free snapshot",
   snapshotLead:
-    "See your baseline and our work before choosing monthly support.",
+    "See your baseline first. No payment is required for a snapshot.",
   snapshotReviews: [
     "Google review sentiment and recurring guest themes",
     "Guest Signal Score with strengths and risk areas",
@@ -164,12 +113,12 @@ export const servicesPageSeo = {
     "Website and mobile experience health (speed, clarity, core CTAs)",
     "Basic local SEO opportunities tied to how guests find you",
     "Competitor positioning against nearby restaurants",
-    "Recommended plan fit: Signal Monitor ($149/mo), Signal Growth ($499/mo), or Signal Elevate ($999/mo)",
+    "Optional ongoing monitoring: Signal Monitor ($29/month)",
   ],
   plansKicker: "Paid plans",
   plansTitle: "Restaurant reputation management & local visibility plans",
   plansLead:
-    "Progress from review monitoring to AI-powered performance intelligence—or Elevate for menu intelligence, operational tradeoffs, and executive reporting with managed support.",
+    "One self-serve plan to track guest feedback and practical priorities month by month.",
 } as const;
 
 export const services = [

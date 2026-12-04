@@ -97,3 +97,9 @@ All three services provide free SSL certificates automatically once DNS is confi
 - Make sure `Project CARE.png` is in the same directory as `index.html`
 - Test the site after deployment to ensure all images load correctly
 
+
+### Signal Monitor $29/month checkout rollout
+
+1. Keep the GitHub Pages repository variable `NEXT_PUBLIC_MONITOR_29_CHECKOUT` unset while publishing the public $29 offer. The site offers a contact link and does not initiate checkout in this state.
+2. Deploy the existing `stripe-webhook` and then `create-checkout-session` Edge functions with their existing authentication settings and secrets. No new Stripe Price, coupon, or change to an existing subscription is needed: the `monitor-29-v1` request builds a server-owned USD 2900/month recurring line item. The webhook maps only that exact offer's new bookings to 2900 cents; historical bookings keep their prior mapping.
+3. Verify a hosted Checkout page shows $29/month without submitting payment. Only then set `NEXT_PUBLIC_MONITOR_29_CHECKOUT=1` on the Pages build and redeploy. The browser rejects outdated or mismatched offer responses rather than opening a different-priced session.

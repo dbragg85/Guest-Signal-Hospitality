@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { reviewSourceCoverage } from "../../../scripts/lib/scorecard-evidence.mjs";
 import { ElevateDeliverablesPanel } from "@/components/portal/ElevateDeliverablesPanel";
 import {
   ElevateGapsPanel,
@@ -601,6 +602,25 @@ export function RestaurantSnapshotTemplate({
           return t === "low" || t === "medium" || t === "high" ? t : null;
         })()
       : null;
+  const reviewSourceNote = parseOptionalString(data?.review_source_note) ?? null;
+  const sourceCoverage = reviewSourceCoverage({
+    note: reviewSourceNote,
+    googleCount: googleReviews,
+    yelpCount: yelpReviews,
+  });
+  const sampleOnly = sourceCoverage.some((row) => row.status === "demo");
+  const limitedSnapshot = isFreeSnapshotPlan && (
+    sampleOnly || confidenceLevel === "low" || (totalReviews != null && totalReviews < 20)
+  );
+  const legacyLimitedSnapshot = limitedSnapshot && (snapshotDeliverables?.version ?? 0) < 3;
+  const visibleDeliverables = legacyLimitedSnapshot && snapshotDeliverables
+    ? {
+        ...snapshotDeliverables,
+        items: snapshotDeliverables.items?.filter((item) => [
+          "gbp_visibility", "plan_fit",
+        ].includes(item.key)),
+      }
+    : snapshotDeliverables;
   const scorecardCompetitors = parseCompetitors(data?.competitors);
   const restaurantCompetitors = parseCompetitors(restaurant.competitors);
   const competitors =
@@ -613,7 +633,7 @@ export function RestaurantSnapshotTemplate({
     pillars.map((p) => ({ key: p.key, label: p.label, score: p.score })),
     competitors,
   );
-  const swot: SwotBlock | null =
+  const swot: SwotBlock | null = legacyLimitedSnapshot ? null :
     storedSwot &&
     (storedSwot.strengths?.length ||
       storedSwot.weaknesses?.length ||
@@ -636,7 +656,7 @@ export function RestaurantSnapshotTemplate({
   const websiteHref = normalizeWebsiteUrl(restaurant.website);
   const profileLogoUrl = restaurant.logo_url ?? logoUrlFromWebsite(restaurant.website);
 
-  const weekMoves = categoryBreakdown
+  const weekMoves = (isFreeSnapshotPlan ? [] : categoryBreakdown)
     .slice()
     .map((row) => {
       const mentions = row.mentions != null && row.mentions > 0 ? row.mentions : 1;
@@ -683,7 +703,7 @@ export function RestaurantSnapshotTemplate({
   const headlineFromPillars = guestSignalHeadlineFromDisplayPillars(pillars);
   const storedHeadlineScore =
     selected?.score != null && Number.isFinite(selected.score) ? selected.score : null;
-  const headlineScore = storedHeadlineScore ?? headlineFromPillars;
+  const headlineScore = sampleOnly ? null : storedHeadlineScore ?? headlineFromPillars;
   const headlineText =
     selected?.headline ??
     (headlineScore != null
@@ -694,7 +714,6 @@ export function RestaurantSnapshotTemplate({
   const scoringPeriodNote = parseOptionalString(data?.scoring_period_note) ?? null;
   const intakePlanCallouts = parseStringArray(data?.intake_plan_callouts);
   const intakeAutomation = data?.intake_automation === true;
-  const reviewSourceNote = parseOptionalString(data?.review_source_note) ?? null;
   const showIntakeContext =
     intakeAutomation &&
     Boolean(
@@ -840,11 +859,6 @@ export function RestaurantSnapshotTemplate({
                       ))}
                     </ul>
                   ) : null}
-                  {reviewSourceNote ? (
-                    <p className="mt-3 font-mono text-xs text-slate-600">
-                      Pipeline source: {reviewSourceNote}
-                    </p>
-                  ) : null}
                 </div>
               ) : null}
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-600">
@@ -853,13 +867,15 @@ export function RestaurantSnapshotTemplate({
             </div>
             <div className="flex shrink-0 flex-col items-start lg:items-end">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Guest Signal Score
+                {limitedSnapshot ? "Directional Guest Signal Score" : "Guest Signal Score"}
               </p>
               <p className="text-6xl font-bold tracking-tight text-slate-900 sm:text-7xl">
                 {headlineScore ?? "—"}
               </p>
               <p className="mt-2 max-w-sm text-sm text-slate-600">
-                {headlineScore != null
+                {sampleOnly ? "Live coverage was not verified; no customer score is shown." : limitedSnapshot
+                  ? "Early evidence only. This score is not a market benchmark or a verdict on operations."
+                  : headlineScore != null
                   ? storedHeadlineScore != null
                     ? "Published total — weighted pillars (45% Experience / 30% Ops / 25% Emotional), not a vanity star average."
                     : "Estimated from pillar tiles (45/30/25) because no published total was stored."
@@ -867,6 +883,14 @@ export function RestaurantSnapshotTemplate({
               </p>
             </div>
           </div>
+          {limitedSnapshot ? (
+            <div className="mt-6 rounded-2xl border border-amber-200/80 bg-amber-50/60 p-5">
+              <p className="font-semibold text-slate-900">{sampleOnly ? "Sample data only" : "Limited sample: watch, don’t act yet"}</p>
+              <p className="mt-1 text-sm text-slate-700">
+                {sampleOnly ? "This preview is not a live restaurant assessment." : "Look for recurring feedback and check it against what happens on the floor before changing operations."}
+              </p>
+            </div>
+          ) : null}
           {swot?.executive_summary ? (
             <div className="mt-8 rounded-2xl border border-amber-200/80 bg-amber-50/60 p-5">
               <p className="text-xs font-semibold uppercase tracking-wide text-amber-900/80">
@@ -900,7 +924,7 @@ export function RestaurantSnapshotTemplate({
               </ol>
             </div>
           ) : null}
-          <div className="mt-10 grid gap-4 border-t border-stone-200 pt-8 sm:grid-cols-2 lg:grid-cols-5">
+          {!sampleOnly ? <div className="mt-10 grid gap-4 border-t border-stone-200 pt-8 sm:grid-cols-2 lg:grid-cols-5">
             {pillars.map((row) => (
               <div
                 key={row.key}
@@ -918,17 +942,17 @@ export function RestaurantSnapshotTemplate({
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">
                   {row.blurb}
                 </p>
-                <p className="mt-3 text-xs font-semibold text-slate-800">
+                {!limitedSnapshot ? <><p className="mt-3 text-xs font-semibold text-slate-800">
                   30-day move
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   {row.score == null
                     ? "Need more themed mentions this period to coach a specific move."
                     : row.playbook.move}
-                </p>
+                </p></> : null}
               </div>
             ))}
-          </div>
+          </div> : null}
           {totalReviews != null ||
           googleReviews != null ||
           yelpReviews != null ||
@@ -936,40 +960,24 @@ export function RestaurantSnapshotTemplate({
             <div className="mt-6 rounded-2xl border border-stone-200 bg-stone-50/70 p-4 text-sm text-slate-700">
               <p className="font-semibold text-slate-900">Review source coverage</p>
               <div className="mt-2 flex flex-wrap gap-4">
-                {totalReviews != null ? (
+                {!sampleOnly && totalReviews != null ? (
                   <span>
                     Total analyzed: <strong>{Math.round(totalReviews)}</strong>
                   </span>
                 ) : null}
-                {googleReviews != null ? (
-                  <span>
-                    Google: <strong>{Math.round(googleReviews)}</strong>
-                  </span>
-                ) : null}
-                {yelpReviews != null ? (
-                  <span>
-                    Yelp: <strong>{Math.round(yelpReviews)}</strong>
-                  </span>
-                ) : null}
-                {confidenceLevel != null ? (
+                {selected?.period ? <span>Window: <strong>{selected.period}</strong></span> : null}
+                {!sampleOnly && confidenceLevel != null ? (
                   <span>
                     Sample confidence:{" "}
                     <strong className="capitalize">{confidenceLevel}</strong>
                   </span>
                 ) : null}
               </div>
-              {confidenceLevel != null ? (
-                <p className="mt-2 text-xs text-slate-600">
-                  Derived from total reviews in the snapshot window (high ≥50, medium ≥20, else low).
-                </p>
-              ) : null}
-              <p className="mt-2 text-xs text-slate-600">
-                Google and Yelp counts are reviews stored for this period in Guest Signal (deduped by
-                source and id), not the raw size of your last Apify run. Rows need a parsable review date
-                inside the window. Yelp stays at zero until Yelp ingest persists{" "}
-                <span className="font-mono text-[11px]">source=yelp</span> rows (venue needs{" "}
-                <span className="font-mono text-[11px]">yelp_url</span> and a successful pull).
-              </p>
+              <ul className="mt-2 space-y-1 text-xs text-slate-600">
+                {sourceCoverage.map((row) => (
+                  <li key={row.source}><strong>{row.label}</strong>{row.count == null ? "" : `: ${row.count} analyzed`} · {row.detail}</li>
+                ))}
+              </ul>
             </div>
           ) : null}
         </div>
@@ -983,9 +991,9 @@ export function RestaurantSnapshotTemplate({
         />
       ) : null}
 
-      {snapshotDeliverables ? (
+      {visibleDeliverables ? (
         <SnapshotDeliverablesPanel
-          deliverables={snapshotDeliverables}
+          deliverables={visibleDeliverables}
           showPlanCta={!isFreeSnapshotPlan}
         />
       ) : isFreeSnapshotPlan ? (
@@ -1314,7 +1322,7 @@ export function RestaurantSnapshotTemplate({
             ))}
           </div>
         </section>
-      ) : (
+      ) : !legacyLimitedSnapshot ? (
         <section
           aria-labelledby="swot-heading"
           className="rounded-2xl border border-dashed border-stone-300 bg-stone-50/50 px-6 py-8"
@@ -1332,7 +1340,7 @@ export function RestaurantSnapshotTemplate({
             opportunities, and threats.
           </p>
         </section>
-      )}
+      ) : null}
 
       {showComparablePeersSection ? (
       <section aria-labelledby="peers-heading">

@@ -20,7 +20,7 @@ import { monitorCheckoutLabel } from "@/content/founding-promo";
 const SERVICES_PAGE_TITLE =
   "Restaurant Reputation, SEO & Google Visibility Plans | Guest Signal Hospitality";
 const SERVICES_PAGE_DESCRIPTION =
-  "Compare Guest Signal Hospitality plans for restaurant review monitoring. Founding offer GUEST#1: Signal Monitor $99/mo for 3 months (code GUEST1, first 100), then $149/mo—plus Growth and Elevate.";
+  "Signal Monitor is $29/month for restaurant review monitoring and monthly scorecards. Start with a free snapshot.";
 
 export const metadata: Metadata = {
   title: { absolute: SERVICES_PAGE_TITLE },
@@ -47,7 +47,7 @@ export default function ServicesPage() {
         <ServicesHero seo={seo} />
       </section>
 
-      <Section id="plans" title="Choose your level of support" kicker="Monthly plans">
+      <Section id="plans" title="One self-serve plan" kicker="Monthly monitoring">
         <ServicesPlanGrid />
       </Section>
 
@@ -124,7 +124,7 @@ function ServicesHero({ seo }: { seo: typeof servicesPageSeo }) {
             className="btn-secondary px-6 py-3"
           />
           <Link href="#plans" className="px-6 py-3 text-sm font-semibold text-slate-700 underline underline-offset-4">
-            Compare all plans
+            See what is included
           </Link>
         </div>
       </div>
@@ -191,7 +191,7 @@ function ServicesPlans({ seo }: { seo: typeof servicesPageSeo }) {
 
 function ServicesPlanGrid() {
   return (
-    <div className="grid gap-8 md:grid-cols-3">
+    <div className="grid gap-8 mx-auto max-w-xl">
       {pricingPlans.map((plan) => (
         <div
           key={plan.name}

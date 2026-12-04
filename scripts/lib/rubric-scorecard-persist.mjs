@@ -291,6 +291,13 @@ export async function persistRubricSnapshotFromPeriodReviews({
       categoryScores: categoryScoresPayload,
       pillars: pillarsForDeliverables,
       googleCount,
+      yelpCount,
+      totalReviews,
+      confidenceLevel,
+      reviewSourceNote,
+      periodReviews,
+      periodStartIso,
+      periodEndIso,
       periodLabel,
       competitors,
     });

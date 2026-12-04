@@ -35,10 +35,9 @@ export function PortalPlanUpgradePanel({
       </h2>
       <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-600">
         You already have your baseline Guest Signal Score
-        {restaurantName ? ` for ${restaurantName}` : ""}. Start a monthly plan now — checkout takes
-        about a minute — or ask a question first if you prefer.
+        {restaurantName ? ` for ${restaurantName}` : ""}. Keep tracking guest feedback with Signal Monitor at $29/month, or ask a question first.
       </p>
-      <ul className="mt-8 grid gap-4 lg:grid-cols-3">
+      <ul className="mt-8 grid max-w-xl gap-4">
         {pricingPlans.map((plan) => {
           const isRec = rec === plan.inquiryKey;
           return (

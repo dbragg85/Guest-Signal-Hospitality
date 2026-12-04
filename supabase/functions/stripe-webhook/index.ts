@@ -162,10 +162,15 @@ Deno.serve(async (req) => {
         ? session.customer_email
         : metadata.customer_email ?? null;
 
+  // New Checkout sessions have a server-owned versioned offer; legacy sessions retain prior reporting.
+  const monthlyValue = planKey === "signal_monitor" && metadata.offer_key === "monitor-29-v1"
+    ? 2900
+    : PLAN_VALUES[planKey];
+
   const row = {
     stage: "won",
     plan_key: planKey,
-    monthly_value_cents: PLAN_VALUES[planKey],
+    monthly_value_cents: monthlyValue,
     is_test: String(session.livemode) === "false",
     won_at: now,
     updated_at: now,

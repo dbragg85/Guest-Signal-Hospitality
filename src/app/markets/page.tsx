@@ -50,7 +50,7 @@ export default function MarketsHubPage() {
               />
             </div>
             <Link href="/services/" className="px-4 py-3 text-sm font-semibold text-slate-700 underline underline-offset-4">
-              Compare all plans
+              See what is included
             </Link>
           </div>
         </div>

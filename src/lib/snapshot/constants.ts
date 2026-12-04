@@ -14,7 +14,7 @@ export const SNAPSHOT_DELIVERABLES: SnapshotDeliverable[] = [
   {
     key: "plan_fit",
     label:
-      "Recommended plan fit: Signal Monitor ($149/mo), Signal Growth ($499/mo), or Signal Elevate ($999/mo)",
+      "Optional ongoing monitoring: Signal Monitor ($29/month)",
   },
 ];
 

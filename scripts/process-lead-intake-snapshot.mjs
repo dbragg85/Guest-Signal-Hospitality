@@ -581,6 +581,9 @@ async function loadReviewsForLead(lead, periodStartIso, periodEndIso, options = 
   }
 
   let effectiveYelpUrl = yelpUrlOverride;
+  if (!enableYelp || !token || !yelpActor) {
+    sourceBits.push("yelp_skipped_not_configured");
+  }
   if (enableYelp && token && yelpActor && !effectiveYelpUrl) {
     const resolved = await resolveYelpBusinessUrlFromLead(lead);
     if (resolved) {
